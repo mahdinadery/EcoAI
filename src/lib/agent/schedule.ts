@@ -131,6 +131,9 @@ export type ScheduleGapSummary = {
   reason: string | null;
   /** Root-cause detail when the phase failed. */
   detail?: string;
+  /** Per-article analysis failures are retryable and do not stop this phase. */
+  analysisFailed?: number;
+  errors?: string[];
   queries: string[];
   found: number;
   analyzed: number;

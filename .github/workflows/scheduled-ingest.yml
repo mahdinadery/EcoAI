@@ -5,7 +5,7 @@ name: Scheduled news ingest
 # Actions schedule timing is best-effort; the queue persists between runs.
 #
 # Setup (once): GitHub -> Settings -> Secrets and variables -> Actions:
-#   APP_URL          e.g. https://ecoai.onrender.com (trailing slash optional)
+#   APP_URL          e.g. https://ecoai-d22f.onrender.com (trailing slash optional)
 #   ADMIN_ACCESS_KEY same value as ADMIN_ACCESS_KEY in Render Environment
 
 on:
@@ -28,11 +28,15 @@ jobs:
       - name: Fetch due news sources (run-due pass)
         run: |
           if [ -z "$APP_URL" ]; then
-            echo "APP_URL secret is not set — skipping (scheduled ingest is inactive)."
-            exit 0
+            echo "APP_URL secret is not set — scheduled ingest cannot call EcoAI."
+            echo "Set APP_URL and ADMIN_ACCESS_KEY in Repository Secrets to enable scheduled ingest." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           APP_URL="${APP_URL%/}"
+          set -o pipefail
           curl -fsS --max-time 120 --retry 3 --retry-all-errors --retry-delay 20 \
             -X POST "$APP_URL/api/admin/news-sources/run-due" \
             ${ADMIN_ACCESS_KEY:+-H "x-admin-key: $ADMIN_ACCESS_KEY"} \
-            | head -c 2000
+            -o /tmp/run-due-result.json
+          head -c 2000 /tmp/run-due-result.json
+          python3 -c 'import json; d=json.load(open("/tmp/run-due-result.json")); assert d.get("success"), "Scheduled ingest reported failure"'

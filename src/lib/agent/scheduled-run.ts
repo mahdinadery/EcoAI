@@ -428,6 +428,8 @@ async function runGapSearchPhase(
     const report = await ingestSearchItems(limited, "جست‌وجوی هدفمند");
 
     let analyzed = 0;
+    let analysisFailed = 0;
+    let analysisErrors: string[] = [];
     let sent = 0;
     if (report.newArticleIds.length > 0) {
       // Search results join the same FIFO queue; they do not jump older papers.
@@ -436,7 +438,15 @@ async function runGapSearchPhase(
         maxDurationMs: 20_000,
         rule: { ...scheduleToRule(config), enabled: deliver },
       });
+      const failed = queue.analyzed.filter((item) => !item.ok);
       analyzed = queue.analyzed.filter((item) => item.ok).length;
+      analysisFailed = failed.length;
+      analysisErrors = failed.slice(0, 3).map((item) =>
+        `${item.message ?? item.code ?? "تحلیل ناموفق بود"}${item.detail ? ` (${item.detail.slice(0, 160)})` : ""}`,
+      );
+      if (queue.blocked && !analysisErrors.some((detail) => detail.includes(queue.blocked!))) {
+        analysisErrors.push(`صف مقالات: ${queue.blocked}`);
+      }
       sent = queue.send.sent;
     }
 
@@ -444,6 +454,8 @@ async function runGapSearchPhase(
     return {
       ran: true,
       reason: null,
+      ...(analysisFailed > 0 ? { analysisFailed } : {}),
+      ...(analysisErrors.length > 0 ? { errors: analysisErrors } : {}),
       queries,
       found: report.itemsFound,
       analyzed,
@@ -522,13 +534,20 @@ async function executeScheduledPass(args: {
         maxDurationMs: 34_000,
         rule: await applyActiveSendFloors(scheduleToRule(args.config)),
       });
+      const failedAnalyses = queue.analyzed.filter((item) => !item.ok);
       analysis = {
         selected: queue.selected,
         analyzed: queue.analyzed.filter((item) => item.ok).length,
-        failed: queue.analyzed.filter((item) => !item.ok).length,
+        failed: failedAnalyses.length,
         skippedOfftopic: queue.skipped.length,
       };
-      if (queue.blocked) errors.push(`صف مقالات: ${queue.blocked}`);
+      for (const failure of failedAnalyses.slice(0, 3)) {
+        errors.push(`تحلیل خبر: ${failure.message ?? failure.code ?? "ناموفق"}${failure.detail ? ` (${failure.detail.slice(0, 160)})` : ""}`);
+      }
+      const blockedReason = queue.blocked;
+      if (blockedReason && !errors.some((detail) => detail.includes(blockedReason))) {
+        errors.push(`صف مقالات: ${blockedReason}`);
+      }
     } catch (error) {
       analysis = { selected: 0, analyzed: 0, failed: 0, skippedOfftopic: 0 };
       errors.push(`صف مقالات: ${errorText(error)}`);
@@ -611,6 +630,11 @@ async function executeScheduledPass(args: {
       }
     }
   }
+
+  for (const failure of gapSearch?.errors ?? []) {
+    errors.push(`جست‌وجوی هدفمند: ${failure}`);
+  }
+  if (gapSearch?.detail) errors.push(`جست‌وجوی هدفمند: ${gapSearch.detail}`);
 
   const finishedAt = new Date();
 

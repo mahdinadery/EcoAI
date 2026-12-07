@@ -160,27 +160,44 @@ export async function POST(request: Request) {
       const batchSize = Math.max(1, Math.min(24, Math.round(body.limit ?? 15)));
       const queue = await drainArticleQueue({ limit: batchSize, maxDurationMs: 46_000 });
       const summary = await getNewsStatusSummary();
+      // Failed items are reported for retry, while this counter reflects the
+      // non-failed work the automatic drain can continue with right now.
+      const [remainingQueueRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(news)
+        .where(sql`${news.analyzedAt} IS NULL AND ${news.status} IN ('FETCHED', 'READY_FOR_AI', 'AI_PROCESSING')`);
+      const remainingQueue = Number(remainingQueueRow?.count ?? 0);
       const autoSend: AutoSendSummary = {
         attempted: !queue.busy,
         ...queue.send,
         firstError: queue.blocked,
       };
       const analyzed = queue.analyzed.filter((item) => item.ok).length;
-      const failed = queue.analyzed.filter((item) => !item.ok).length;
+      const failedAnalyses = queue.analyzed.filter((item) => !item.ok);
+      const failed = failedAnalyses.length;
+      const firstAnalysisError = failedAnalyses[0]
+        ? `${failedAnalyses[0].message ?? failedAnalyses[0].code ?? "تحلیل ناموفق بود"}${failedAnalyses[0].detail ? ` (${failedAnalyses[0].detail.slice(0, 160)})` : ""}`
+        : null;
+      const firstError = queue.blocked ?? firstAnalysisError;
       return Response.json({
         success: true,
         action,
         analyzed,
         failed,
+        analysisErrors: failedAnalyses
+          .slice(0, 3)
+          .map((item) => ({ id: item.id, code: item.code, message: item.message, detail: item.detail })),
         skippedOfftopic: queue.skipped.length,
         autoSent: autoSend.sent,
         remainingReady: summary.byStatus.READY_FOR_AI ?? 0,
-        firstError: queue.blocked,
+        remainingQueue,
+        firstError,
+        blocked: queue.blocked,
         busy: queue.busy,
         summary,
         message: queue.blocked
-          ? `صف به ترتیب ورود متوقف یا در انتظار است: ${queue.blocked}`
-          : `${analyzed} مقاله به ترتیب ورود تحلیل شد${queue.skipped.length ? `، ${queue.skipped.length} مورد غیرمرتبط کنار گذاشته شد` : ""}${explainZeroSend(autoSend)}.`,
+          ? `صف به ترتیب ورود متوقف یا در انتظار است: ${queue.blocked}${failed ? `؛ ${failed} تحلیل هم ناموفق بود` : ""}`
+          : `${analyzed} مقاله به ترتیب ورود تحلیل شد${queue.skipped.length ? `، ${queue.skipped.length} مورد غیرمرتبط کنار گذاشته شد` : ""}${failed ? `، ${failed} تحلیل ناموفق بود${firstAnalysisError ? ` (نمونه: ${firstAnalysisError})` : ""}` : ""}${explainZeroSend(autoSend)}.`,
       });
     }
 

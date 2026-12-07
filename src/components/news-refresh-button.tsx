@@ -86,14 +86,17 @@ export function NewsRefreshButton({ adminKey = "" }: { adminKey?: string }) {
           const queueData = (await queueRes.json()) as {
             success?: boolean;
             analyzed?: number;
+            failed?: number;
+            firstError?: string | null;
             autoSent?: number;
           };
           if (queueData.success) {
             const analyzed = queueData.analyzed ?? 0;
+            const failed = queueData.failed ?? 0;
             const sent = queueData.autoSent ?? 0;
             setPhaseNote({
-              tone: "ok",
-              text: `${storedCount} مقالهٔ جدید دریافت شد (${dupCount} تکراری)${analyzed > 0 ? ` · ${analyzed} مقاله تحلیل شد` : ""}${sent > 0 ? ` · ${sent} مقاله به بله ارسال شد ✓` : ""}.`,
+              tone: failed > 0 ? "warn" : "ok",
+              text: `${storedCount} مقالهٔ جدید دریافت شد (${dupCount} تکراری)${analyzed > 0 ? ` · ${analyzed} مقاله تحلیل شد` : ""}${sent > 0 ? ` · ${sent} مقاله به بله ارسال شد ✓` : ""}${failed > 0 ? ` · ${failed} تحلیل ناموفق بود${queueData.firstError ? `: ${queueData.firstError}` : ""}` : ""}.`,
             });
             router.refresh();
             return;

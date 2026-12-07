@@ -71,7 +71,10 @@ export async function POST(request: Request) {
     }
 
     // The shared queue drains older received articles before new arrivals.
+    // An individual analysis failure is retried next pass, not used to strand
+    // later articles or already-analyzed candidates.
     const queue = await drainArticleQueue({ limit: MAX_AI_ITEMS_PER_RUN, maxDurationMs: 26_000 });
+    const analysisFailures = queue.analyzed.filter((item) => !item.ok);
 
     return Response.json({
       success: true,
@@ -82,6 +85,10 @@ export async function POST(request: Request) {
       queuedForAnalysis: queue.analyzed.map((item) => item.id),
       topicSkipped: queue.skipped,
       analyzed: queue.analyzed,
+      analysisFailed: analysisFailures.length,
+      analysisErrors: analysisFailures
+        .slice(0, 3)
+        .map((item) => ({ id: item.id, code: item.code, message: item.message, detail: item.detail })),
       queueBusy: queue.busy,
       queueBlocked: queue.blocked,
       duplicates: result.duplicates,

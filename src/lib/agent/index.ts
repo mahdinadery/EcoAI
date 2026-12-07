@@ -103,8 +103,8 @@ async function findPendingReviewIds(newsIds: string[], rule: AutoSendRule): Prom
   return pending;
 }
 
-/** Arrival-order blockers: rows the analysis queue still has to work through. */
-const PENDING_QUEUE_STATUSES = ["FETCHED", "READY_FOR_AI", "AI_PROCESSING", "FAILED"] as const;
+/** Rows actively blocking delivery because the analysis queue is working them. */
+const PENDING_QUEUE_STATUSES = ["FETCHED", "READY_FOR_AI", "AI_PROCESSING"] as const;
 
 /**
  * Older rows that still deserve to be published first.

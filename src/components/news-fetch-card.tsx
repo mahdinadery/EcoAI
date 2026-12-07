@@ -22,6 +22,8 @@ type FetchResponse = {
   code?: string;
   message?: string;
   detail?: string | null;
+  analysisFailed?: number;
+  analysisErrors?: Array<{ message?: string | null; code?: string | null; detail?: string | null }>;
   autoSend?: {
     attempted: boolean;
     enabled: boolean;
@@ -60,7 +62,7 @@ export function NewsFetchCard({
   const [stats, setStats] = useState<NewsStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
-  const [result, setResult] = useState<{ kind: "success" | "error"; text: string; detail?: string | null } | null>(
+  const [result, setResult] = useState<{ kind: "success" | "warning" | "error"; text: string; detail?: string | null } | null>(
     null,
   );
 
@@ -101,13 +103,16 @@ export function NewsFetchCard({
           auto && auto.attempted && auto.enabled
             ? ` | ارسال خودکار: ${auto.sent} ارسال شد، ${auto.skippedDuplicates} تکراری، ${auto.failed} ناموفق`
             : "";
+        const failed = data.analysisFailed ?? 0;
+        const firstAnalysisError = data.analysisErrors?.[0];
+        const analysisText = failed > 0
+          ? ` | تحلیل AI: ${failed} خطا${firstAnalysisError ? ` — ${firstAnalysisError.message ?? firstAnalysisError.code ?? "خطای نامشخص"}` : ""}`
+          : "";
 
         setResult({
-          kind: "success",
-          text: "اخبار با موفقیت دریافت شد.",
-          detail: `${data.stored ?? 0} خبر جدید از ${data.fetched ?? 0} خبر دریافت‌شده ذخیره شد (${
-            data.duplicates ?? 0
-          } تکراری).${autoText}`,
+          kind: failed > 0 ? "warning" : "success",
+          text: failed > 0 ? "اخبار دریافت شد، اما بخشی از تحلیل AI ناموفق بود." : "اخبار با موفقیت دریافت شد.",
+          detail: `${data.stored ?? 0} خبر جدید از ${data.fetched ?? 0} خبر دریافت‌شده ذخیره شد (${data.duplicates ?? 0} تکراری).${autoText}${analysisText}`,
         });
       } else {
         setResult({
@@ -184,7 +189,7 @@ export function NewsFetchCard({
         {result ? (
           <p
             className={`text-sm font-medium ${
-              result.kind === "success" ? "text-ok-ink" : "text-danger-ink"
+              result.kind === "success" ? "text-ok-ink" : result.kind === "warning" ? "text-warn-ink" : "text-danger-ink"
             }`}
           >
             {result.text}

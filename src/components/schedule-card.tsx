@@ -57,6 +57,8 @@ type RunSummary = {
     ran: boolean;
     reason: string | null;
     detail?: string;
+    analysisFailed?: number;
+    errors?: string[];
     queries: string[];
     found: number;
     analyzed: number;

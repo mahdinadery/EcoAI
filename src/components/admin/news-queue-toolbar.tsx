@@ -30,6 +30,7 @@ type QueueActionResponse = {
   /** Rows still analyzable (READY_FOR_AI + sidelined + failed), not just READY_FOR_AI. */
   remainingQueue?: number;
   firstError?: string | null;
+  blocked?: string | null;
   message?: string;
   detail?: string;
 };
@@ -128,7 +129,7 @@ export function NewsQueueToolbar({
       if (typeof data.remainingReadyToSend === "number") {
         setLiveSendOverride(data.remainingReadyToSend);
       }
-      const hasWarn = Boolean(data.firstError) && (data.autoSent ?? 0) === 0;
+      const hasWarn = Boolean(data.blocked) || (data.failed ?? 0) > 0 || (Boolean(data.firstError) && (data.autoSent ?? 0) === 0);
       setBanner({
         tone: hasWarn ? "warn" : "ok",
         text: data.message ?? "انجام شد.",
@@ -232,6 +233,7 @@ export function NewsQueueToolbar({
     let totalAnalyzed = 0;
     let totalSent = 0;
     let totalSkipped = 0;
+    let totalFailed = 0;
 
     try {
       for (let pass = 1; pass <= 60; pass += 1) {
@@ -249,13 +251,14 @@ export function NewsQueueToolbar({
         totalAnalyzed += data.analyzed ?? 0;
         totalSent += data.autoSent ?? 0;
         totalSkipped += data.skippedOfftopic ?? 0;
-        const rem = data.remainingReady ?? 0;
-        setLiveReadyOverride(rem);
+        totalFailed += data.failed ?? 0;
+        const rem = data.remainingQueue ?? data.remainingReady ?? 0;
+        if (typeof data.remainingReady === "number") setLiveReadyOverride(data.remainingReady);
 
-        if (data.firstError && (data.analyzed ?? 0) === 0) {
+        if (data.blocked) {
           setBanner({
-            tone: "err",
-            text: `توقف پس از ${totalAnalyzed} تحلیل: ${data.firstError}`,
+            tone: totalAnalyzed > 0 || totalSent > 0 ? "warn" : "err",
+            text: `پردازش صف پس از ${totalAnalyzed} تحلیل متوقف شد: ${data.blocked}${totalFailed ? ` (${totalFailed} تحلیل ناموفق)` : ""}`,
           });
           break;
         }
@@ -264,15 +267,15 @@ export function NewsQueueToolbar({
         const ratePerMin = Math.round(totalAnalyzed / elapsedMin);
 
         setBanner({
-          tone: data.firstError && totalSent === 0 ? "warn" : "ok",
-          text: `در حال ورود سریع به فرآیند… تا این لحظه ${totalAnalyzed} مقاله تحلیل شد (~${ratePerMin} مقاله/دقیقه)، ${totalSent} ارسال به بله${totalSkipped > 0 ? `، ${totalSkipped} خارج از موضوع` : ""} — باقی‌مانده در صف: ${rem}${data.message ? ` | آخرین دسته: ${data.message}` : ""}`,
+          tone: totalFailed > 0 ? "warn" : "ok",
+          text: `در حال ورود سریع به فرآیند… تا این لحظه ${totalAnalyzed} مقاله تحلیل شد (~${ratePerMin} مقاله/دقیقه)، ${totalSent} ارسال به بله${totalSkipped > 0 ? `، ${totalSkipped} خارج از موضوع` : ""}${totalFailed > 0 ? `، ${totalFailed} خطای تحلیل` : ""} — باقی‌مانده در صف: ${rem}${data.message ? ` | آخرین دسته: ${data.message}` : ""}`,
         });
         router.refresh();
 
-        if (rem <= 0 || ((data.analyzed ?? 0) === 0 && (data.skippedOfftopic ?? 0) === 0)) {
+        if (rem <= 0 || ((data.analyzed ?? 0) === 0 && (data.failed ?? 0) === 0 && (data.skippedOfftopic ?? 0) === 0)) {
           setBanner({
-            tone: "ok",
-            text: `پردازش کل مقالات صف تکمیل شد ✓ (${totalAnalyzed} مقاله تحلیل شد، ${totalSent} مقاله به بله ارسال شد).`,
+            tone: totalFailed > 0 ? "warn" : "ok",
+            text: `پردازش مقالات آمادهٔ صف پایان یافت ✓ (${totalAnalyzed} تحلیل موفق، ${totalSent} ارسال به بله${totalFailed ? `، ${totalFailed} تحلیل ناموفق و قابل‌تلاش‌مجدد` : ""}).`,
           });
           break;
         }

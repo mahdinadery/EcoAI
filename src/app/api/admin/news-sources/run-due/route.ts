@@ -11,8 +11,8 @@ const MAX_DRAIN_PER_DUE_TICK = 12;
  * POST /api/admin/news-sources/run-due
  *
  * Fetches every ACTIVE rss source whose `fetchIntervalMinutes` has elapsed,
- * then drains a bounded FIFO batch of articles, stopping on a failed older
- * article so newer articles do not overtake it.
+ * then drains a bounded FIFO batch of articles. Each failed analysis is reported
+ * and deferred for retry without preventing later articles from being processed.
  */
 export async function POST(request: Request) {
   const access = checkAdminAccess(request);
@@ -31,6 +31,11 @@ export async function POST(request: Request) {
       drained: {
         selected: queue.selected,
         analyzed: queue.analyzed.filter((item) => item.ok).length,
+        analysisFailed: queue.analyzed.filter((item) => !item.ok).length,
+        analysisErrors: queue.analyzed
+          .filter((item) => !item.ok)
+          .slice(0, 3)
+          .map((item) => ({ code: item.code, message: item.message, detail: item.detail })),
         topicSkipped: queue.skipped.length,
         autoSent: queue.send.sent,
         busy: queue.busy,

@@ -17,6 +17,7 @@ import {
   describeSchedule,
   effectiveGraceMinutes,
   getZonedParts,
+  isExternalCronStale,
   isValidTimeZone,
   normalizeTime,
   normalizeTimes,
@@ -94,6 +95,13 @@ test("effective grace follows the schedule cadence", () => {
   assert.equal(effectiveGraceMinutes(["08:00", "08:30", "09:00"]), 30);
   assert.equal(effectiveGraceMinutes(["08:00", "20:00"]), 60);
   assert.equal(effectiveGraceMinutes(["23:30", "00:00"]), 30);
+});
+
+test("external cron heartbeat tolerates normal GitHub Actions scheduling delays", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  assert.equal(isExternalCronStale(new Date(now - 7 * 60 * 60 * 1000), now), false);
+  assert.equal(isExternalCronStale(new Date(now - 9 * 60 * 60 * 1000), now), true);
+  assert.equal(isExternalCronStale(null, now), true);
 });
 
 test("a 30-minute cadence cannot fire an old slot after a newer one ran", () => {

@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { news } from "@/db/schema";
 import { runAutoDeliveryPass, type AutoPassResult } from "@/lib/agent";
 import { resolveAutoSendRule } from "@/lib/agent/resolve-rule";
-import type { AutoSendRule } from "@/lib/agent/rules";
+import { readAutoSendMaxAgeDays, type AutoSendRule } from "@/lib/agent/rules";
 import { and, asc, notInArray, sql } from "drizzle-orm";
 import { analyzeSequentially, applyTopicGate, recoverStaleProcessing, type QueuedAnalysisResult } from "./analysis-queue";
 import { withArticleQueueLock } from "./queue-lock";
@@ -18,17 +18,19 @@ export type ArticleQueueResult = {
 };
 
 /**
- * Serialize automatic workers across app instances. The queue attempts older
- * articles first, then skips a failed article for this pass so it cannot
- * prevent later work or delivery of already-analyzed stories. Failed articles
- * remain retryable on the next queue pass. Limits bound each request, not the
- * persistent queue. Manual individual actions remain explicit operator overrides.
+ * Serialize automatic workers across app instances. Within the automatic
+ * publishing age window, the queue attempts older articles first; older archive
+ * rows stay behind that sendable work so they cannot consume every run's
+ * analysis budget while being ineligible for automatic delivery. A failed row
+ * is skipped for this pass, so it cannot prevent later work or delivery of
+ * already-analyzed stories. Failed rows remain retryable on the next pass.
+ * Limits bound each request, not the persistent queue. Manual individual
+ * actions remain explicit operator overrides.
  *
- * Note: this strict order applies to *analysis*. Delivery only waits for older
- * rows the queue is actively working on (see `queueBlockerSubquery` in
- * src/lib/agent/index.ts), because an unbounded wait turns one stuck head row
- * into a permanently silent channel: analyzed-and-qualifying news would never
- * be sent while any older article is still unanalyzed.
+ * Delivery only waits for older rows that are both in the automatic send window
+ * and actively being worked on (see `queueBlockerSubquery` in
+ * src/lib/agent/index.ts). An out-of-window archive row must not keep a fresh,
+ * qualifying story from reaching the channel.
  */
 function shouldPauseForProviderFailure(analysis: QueuedAnalysisResult): boolean {
   const code = analysis.code ?? "";
@@ -55,6 +57,7 @@ export async function drainArticleQueue(options: {
   const locked = await withArticleQueueLock(async () => {
     const result: ArticleQueueResult = { ...empty, send: { ...emptySend, items: [] } };
     const rule = options.rule ?? await resolveAutoSendRule();
+    const maxAgeDays = readAutoSendMaxAgeDays();
     const started = Date.now();
     const failedIdsForThisPass = new Set<string>();
     let flushOnlyAfterProviderFailure = false;
@@ -89,10 +92,18 @@ export async function drainArticleQueue(options: {
           sql`${news.analyzedAt} IS NULL AND ${news.status} IN ('FETCHED', 'READY_FOR_AI', 'AI_PROCESSING', 'FAILED')`,
           failedIdsForThisPass.size > 0 ? notInArray(news.id, [...failedIdsForThisPass]) : undefined,
         ))
-        // Try untouched/in-flight rows before retryable failures. This keeps a
-        // repeated bad article from consuming the entire limit on every pass,
-        // while preserving FIFO order among all non-failed rows.
-        .orderBy(sql`CASE WHEN ${news.status} = 'FAILED' THEN 1 ELSE 0 END`, asc(news.createdAt), asc(news.id)).limit(1);
+        // Within each age-window bucket, try untouched/in-flight rows before
+        // retryable failures so one bad article cannot consume every pass.
+        // FIFO remains stable among rows with the same freshness/failure class.
+        .orderBy(
+          ...(maxAgeDays > 0
+            ? [sql`CASE WHEN ${news.createdAt} >= now() - make_interval(days => ${maxAgeDays}::int) THEN 0 ELSE 1 END`]
+            : []),
+          sql`CASE WHEN ${news.status} = 'FAILED' THEN 1 ELSE 0 END`,
+          asc(news.createdAt),
+          asc(news.id),
+        )
+        .limit(1);
       if (!next) break;
       if (next.status === "AI_PROCESSING") {
         result.blocked = "مقالهٔ قدیمی‌تر در حال تحلیل است؛ صف منتظر پایان آن می‌ماند.";

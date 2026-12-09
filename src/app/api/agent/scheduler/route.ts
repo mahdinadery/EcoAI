@@ -10,6 +10,7 @@ import {
   computeNextRun,
   coerceScheduleConfig,
   describeSchedule,
+  isExternalCronStale,
   validateScheduleInput,
   type AgentScheduleConfig,
 } from "@/lib/agent/schedule";
@@ -95,8 +96,8 @@ export async function GET() {
       lastBulletinAt: record.lastBulletinAt ? record.lastBulletinAt.toISOString() : null,
       lastBulletinSlot: record.lastBulletinSlot,
       lastTickAt: record.lastTickAt ? record.lastTickAt.toISOString() : null,
-      // No tick for 15+ minutes => the GitHub Actions cron is not firing.
-      cronStale: !record.lastTickAt || Date.now() - record.lastTickAt.getTime() > 15 * 60 * 1000,
+      // GitHub Actions schedules can lag for several hours; only flag a genuinely missing heartbeat.
+      cronStale: isExternalCronStale(record.lastTickAt),
       ...bulletin,
       dueReason: due.due ? "due" : due.reason,
       running: isScheduledRunInProgress(),

@@ -7,6 +7,8 @@
 
 export const REJECTION_REASON_LABELS: Record<string, string> = {
   not_analyzed: "تحلیل نشده است",
+  status_not_sendable: "خبر تکراری یا خارج از موضوع است",
+  older_than_auto_window: "خارج از پنجرهٔ سنی ارسال خودکار است",
   importance_below_threshold: "اهمیت کمتر از حد نصاب",
   relevance_below_threshold: "مرتبط بودن کمتر از حد نصاب",
   novelty_below_threshold: "تازگی کمتر از حد نصاب",
@@ -17,7 +19,6 @@ export const REJECTION_REASON_LABELS: Record<string, string> = {
   // Codes produced by `explainAutoSendSkip` (src/lib/agent/index.ts).
   already_sent: "قبلاً به این مقصد ارسال شده است",
   destination_local: "مقصد ارسال خودکار روی صندوق محلی (Local) است",
-  older_than_auto_window: "خارج از پنجرهٔ سنی ارسال خودکار است",
   queue_waiting: "در انتظار باز شدن سرِ صف تحلیل است",
   not_picked_this_pass: "در این نوبت انتخاب نشد (ظرفیت هر اجرا پر است)",
 };

@@ -605,7 +605,7 @@ export function ScheduleCard({
           {status?.lastTickAt ? (
             <span className={status.cronStale ? "font-bold text-warn-ink" : "text-ok-ink"}>
               ضربان کرون: آخرین تماس {formatInZone(status.lastTickAt, config.timezone)}
-              {status.cronStale ? " — بیش از ۱۵ دقیقه بی‌تماس!" : " ✓"}
+              {status.cronStale ? " — بیش از ۸ ساعت بی‌تماس!" : " ✓"}
             </span>
           ) : (
             <span className="font-bold text-warn-ink">هنوز هیچ تماسی از کرون خارجی ثبت نشده است.</span>

@@ -24,6 +24,7 @@ export type RunSummaryLike = {
     failed?: number;
     skippedDuplicates?: number;
     skippedReview?: number;
+    rejected?: Array<{ title: string; reasons: string[] }>;
   } | null;
   errors?: string[] | null;
 };
@@ -114,6 +115,19 @@ export function diagnoseRunSummary(summary: RunSummaryLike | null | undefined): 
               "AI_API_KEY و در صورت نیاز AI_API_BASE_URL / AI_API_MODEL را در میزبان بررسی کنید.",
               "از دکمهٔ «تست اتصال AI» یا صفحه «پیکربندی AI» وضعیت اتصال را بررسی کنید.",
             ]),
+      ],
+    };
+  }
+
+  if (send && count(send.considered) === 0 && count(analysis?.analyzed) > 0) {
+    return {
+      level: "warning",
+      title: `${count(analysis?.analyzed)} خبر تحلیل شد، اما هیچ‌کدام وارد صف ارسال خودکار نشدند.`,
+      hints: [
+        ...(send.rejected?.length
+          ? ["دلیل نمونه‌های بررسی‌شده در بخش «چرا خبری ارسال نشد؟» پایین کارت آمده است."]
+          : ["خبرها از فیلترهای انتخاب ارسال عبور نکردند؛ اجرای بعدی دلایل هر خبر را ثبت می‌کند."]),
+        "پنجرهٔ سنی و حدنصاب‌های اهمیت/مرتبط‌بودن را با دلیل‌های همان بخش مقایسه کنید.",
       ],
     };
   }

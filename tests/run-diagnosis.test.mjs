@@ -82,9 +82,30 @@ test("a fully failed analysis points at the AI configuration and surfaces the re
   assert.match(result?.hints[0] ?? "", /علت دقیق ثبت‌شده.*AI_API_KEY/);
 });
 
-test("nothing considered -> informative empty-run message", () => {
+test("nothing considered after successful analysis points to candidate filters and the rejection details", () => {
   const result = diagnoseRunSummary(
-    summary({ send: { considered: 0, matched: 0, sent: 0, failed: 0 } }),
+    summary({
+      analysis: { selected: 8, analyzed: 8, failed: 0, skippedOfftopic: 0 },
+      send: {
+        considered: 0,
+        matched: 0,
+        sent: 0,
+        failed: 0,
+        rejected: [{ title: "نمونه", reasons: ["older_than_auto_window"] }],
+      },
+    }),
+  );
+  assert.equal(result?.level, "warning");
+  assert.match(result?.title ?? "", /8 خبر تحلیل شد/);
+  assert.match(result?.hints.join(" ") ?? "", /چرا خبری ارسال نشد/);
+});
+
+test("nothing considered with no analyses -> informative empty-run message", () => {
+  const result = diagnoseRunSummary(
+    summary({
+      analysis: { selected: 0, analyzed: 0, failed: 0, skippedOfftopic: 0 },
+      send: { considered: 0, matched: 0, sent: 0, failed: 0 },
+    }),
   );
   assert.equal(result?.level, "info");
   assert.match(result?.title ?? "", /خبر آمادهٔ ارسالی وجود نداشت/);

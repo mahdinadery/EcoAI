@@ -11,6 +11,7 @@
  */
 
 import { db } from "@/db";
+import { explainAutoSendSkip } from "@/lib/agent";
 import { agentSchedules, deliveries, news, type NewsRow } from "@/db/schema";
 import { getActiveAiConfig, readActiveOperationalSettings } from "@/lib/ai/config-service";
 import { synthesizeBulletinBrief } from "@/lib/ai/bulletin-brief";
@@ -502,6 +503,7 @@ async function executeScheduledPass(args: {
   let analysis: ScheduleAnalysisSummary | null = null;
   let send: ScheduleSendSummary | null = null;
   let queue: ArticleQueueResult | null = null;
+  let scheduledRule: AutoSendRule | null = null;
 
   // Bulletin delivery must not wait for long feed fetches and AI jobs. Regular
   // slots (or the ingest cron) populate the analyzed backlog independently.
@@ -529,10 +531,11 @@ async function executeScheduledPass(args: {
 
     // 2) The shared FIFO worker analyzes and sends in arrival order.
     try {
+      scheduledRule = await applyActiveSendFloors(scheduleToRule(args.config));
       queue = await drainArticleQueue({
         limit: args.config.maxAnalyze,
         maxDurationMs: 34_000,
-        rule: await applyActiveSendFloors(scheduleToRule(args.config)),
+        rule: scheduledRule,
       });
       const failedAnalyses = queue.analyzed.filter((item) => !item.ok);
       analysis = {
@@ -597,6 +600,26 @@ async function executeScheduledPass(args: {
   } else {
     // Individual deliveries were processed by the same FIFO worker above.
     const result = queue?.send;
+    const rejected = (result?.items ?? [])
+      .filter((item) => item.outcome === "not_matched" || item.outcome === "skipped_review")
+      .slice(0, 5)
+      .map((item) => ({ title: item.title, reasons: item.reasons ?? [] }));
+
+    // The SQL candidate loader deliberately filters by age, scores, review
+    // state and prior deliveries. Explain those exclusions for articles just
+    // analyzed in this pass too, otherwise an empty `considered=0` looks like
+    // the sender never ran and the rejection list stays blank.
+    if (result?.sent === 0 && queue && scheduledRule && rejected.length < 5) {
+      const alreadyReported = new Set((result.items ?? []).map((item) => item.id));
+      for (const analyzed of queue.analyzed) {
+        if (!analyzed.ok || alreadyReported.has(analyzed.id) || rejected.length >= 5) continue;
+        const skip = await explainAutoSendSkip(analyzed.id, scheduledRule);
+        if (!skip) continue;
+        rejected.push({ title: skip.title, reasons: skip.reasons?.length ? skip.reasons : [skip.code] });
+        alreadyReported.add(analyzed.id);
+      }
+    }
+
     send = {
       enabled: result?.enabled ?? true,
       destination: result?.destination || args.config.destination,
@@ -606,10 +629,7 @@ async function executeScheduledPass(args: {
       skippedDuplicates: result?.skippedDuplicates ?? 0,
       skippedReview: result?.skippedReview ?? 0,
       failed: result?.failed ?? 0,
-      rejected: (result?.items ?? [])
-        .filter((item) => item.outcome === "not_matched" || item.outcome === "skipped_review")
-        .slice(0, 5)
-        .map((item) => ({ title: item.title, reasons: item.reasons ?? [] })),
+      rejected,
     };
 
     // 4) Coverage-gap search — only when this pass sent nothing and the feature

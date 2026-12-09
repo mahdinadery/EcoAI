@@ -34,6 +34,13 @@ export const SCHEDULE_TIMEZONES = [
  */
 export const SCHEDULE_GRACE_MINUTES = 60;
 
+/** GitHub Actions cron can lag for hours under load; do not flag healthy delayed ticks as dead. */
+export const EXTERNAL_CRON_STALE_AFTER_MS = 8 * 60 * 60 * 1000;
+
+export function isExternalCronStale(lastTickAt: Date | null | undefined, now = Date.now()): boolean {
+  return !lastTickAt || now - lastTickAt.getTime() > EXTERNAL_CRON_STALE_AFTER_MS;
+}
+
 /** How the channel receives news: per-item messages, a digest, or both. */
 export type PublishMode = "single" | "bulletin" | "both";
 

@@ -43,19 +43,34 @@ export const db = {
   select() {
     let condition;
     let deferFailures = false;
+    let prioritizeRecent = false;
+    let ageWindowDays = 30;
     const query = {
       from() { return query; },
       where(value) { condition = value; return query; },
       orderBy(...orderings) {
         deferFailures = orderings.some((order) => order?.type === "sql" && order.strings?.join("").includes("'FAILED' THEN 1"));
+        const ageWindowOrder = orderings.find((order) => order?.type === "sql" && order.strings?.join("").includes("make_interval(days =>"));
+        prioritizeRecent = Boolean(ageWindowOrder);
+        ageWindowDays = ageWindowOrder?.values?.find((value) => Number.isFinite(value)) ?? 30;
         return query;
       },
       async limit() {
         const excluded = new Set(excludedIds(condition));
         const candidates = state.rows.filter((item) => pending.has(item.status) && !item.analyzedAt && !excluded.has(item.id));
-        if (deferFailures) {
-          candidates.sort((a, b) => Number(a.status === "FAILED") - Number(b.status === "FAILED") || state.rows.indexOf(a) - state.rows.indexOf(b));
-        }
+        candidates.sort((a, b) => {
+          if (prioritizeRecent) {
+            const cutoff = Date.now() - ageWindowDays * 24 * 60 * 60 * 1000;
+            const aIsOld = new Date(a.createdAt).getTime() < cutoff;
+            const bIsOld = new Date(b.createdAt).getTime() < cutoff;
+            if (aIsOld !== bIsOld) return Number(aIsOld) - Number(bIsOld);
+          }
+          if (deferFailures) {
+            const failureOrder = Number(a.status === "FAILED") - Number(b.status === "FAILED");
+            if (failureOrder !== 0) return failureOrder;
+          }
+          return state.rows.indexOf(a) - state.rows.indexOf(b);
+        });
         const row = candidates[0];
         return row ? [{ id: row.id, status: row.status }] : [];
       },
@@ -74,6 +89,7 @@ export async function runAutoDeliveryPass() {
 }
 `);
 await writeFile(join(dir, "resolve-rule.mjs"), `export async function resolveAutoSendRule() { return { enabled: true }; }\n`);
+await writeFile(join(dir, "rules.mjs"), `export function readAutoSendMaxAgeDays() { const value = Number.parseInt(process.env.AUTO_SEND_MAX_AGE_DAYS ?? "30", 10); return Number.isFinite(value) && value >= 0 ? value : 30; }\n`);
 await writeFile(join(dir, "analysis-queue.mjs"), `
 import { state } from "./state.mjs";
 export async function analyzeSequentially(ids) {
@@ -97,6 +113,7 @@ const replacements = new Map([
   ["@/db/schema", pathToFileURL(join(dir, "db-schema.mjs")).href],
   ["@/lib/agent", pathToFileURL(join(dir, "agent.mjs")).href],
   ["@/lib/agent/resolve-rule", pathToFileURL(join(dir, "resolve-rule.mjs")).href],
+  ["@/lib/agent/rules", pathToFileURL(join(dir, "rules.mjs")).href],
   ["./analysis-queue", pathToFileURL(join(dir, "analysis-queue.mjs")).href],
   ["./queue-lock", pathToFileURL(join(dir, "queue-lock.mjs")).href],
   ["drizzle-orm", pathToFileURL(join(dir, "drizzle.mjs")).href],
@@ -118,12 +135,16 @@ test("retryable FAILED rows do not hold newer analyzed candidates behind the del
   const statuses = deliverySource.match(/const PENDING_QUEUE_STATUSES = \[([^\]]+)\] as const;/)?.[1];
   assert.ok(statuses, "delivery guard statuses should remain explicit");
   assert.doesNotMatch(statuses, /FAILED/, "only actively queued rows should block delivery");
+  assert.ok(
+    deliverySource.includes("older.created_at >= now() - make_interval(days => ${maxAgeDays}::int)"),
+    "out-of-window archive rows must not block an eligible recent send",
+  );
 });
 
 const noDelivery = { sent: 0, failed: 0, considered: 0, matched: 0 };
 const delivered = { sent: 1, failed: 0, considered: 1, matched: 1 };
 function reset({ rows, analysisResults, deliveryResults }) {
-  state.rows = rows.map((row) => ({ analyzedAt: null, ...row }));
+  state.rows = rows.map((row) => ({ createdAt: new Date(), analyzedAt: null, ...row }));
   state.analysisResults = analysisResults;
   state.analysisCalls = [];
   state.deliveryResults = deliveryResults;
@@ -197,4 +218,28 @@ test("pre-existing FAILED rows are retried after pending articles, preserving pr
   assert.deepEqual(state.analysisCalls, ["pending-article"], "a prior failure cannot consume the entire next batch");
   assert.equal(result.analyzed[0]?.ok, true);
   assert.equal(result.send.sent, 1);
+});
+
+test("send-window articles are analyzed and published before an older archival backlog", async () => {
+  const previousAgeWindow = process.env.AUTO_SEND_MAX_AGE_DAYS;
+  process.env.AUTO_SEND_MAX_AGE_DAYS = "30";
+  try {
+    reset({
+      rows: [
+        { id: "archive-45-days-old", status: "READY_FOR_AI", createdAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000) },
+        { id: "fresh-2-days-old", status: "READY_FOR_AI", createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
+      ],
+      analysisResults: {},
+      deliveryResults: [noDelivery, delivered, noDelivery],
+    });
+
+    const result = await drainArticleQueue({ limit: 1, maxDurationMs: 10_000, rule: { enabled: true } });
+
+    assert.deepEqual(state.analysisCalls, ["fresh-2-days-old"]);
+    assert.equal(result.analyzed[0]?.ok, true);
+    assert.equal(result.send.sent, 1, "the recent article is flushed to delivery in the same queue pass");
+  } finally {
+    if (previousAgeWindow === undefined) delete process.env.AUTO_SEND_MAX_AGE_DAYS;
+    else process.env.AUTO_SEND_MAX_AGE_DAYS = previousAgeWindow;
+  }
 });

@@ -107,24 +107,34 @@ async function findPendingReviewIds(newsIds: string[], rule: AutoSendRule): Prom
 const PENDING_QUEUE_STATUSES = ["FETCHED", "READY_FOR_AI", "AI_PROCESSING"] as const;
 
 /**
- * Older rows that still deserve to be published first.
+ * Older in-window rows that still deserve to be published first.
  *
- * The rule is "do not overtake an older article the queue is *actively*
- * working": the row is in flight right now, or a worker touched it within the
- * grace window. It deliberately does NOT mean "never publish while any older
- * article is unanalyzed" — with an analysis backlog that always has an older
- * unanalyzed row, so an unbounded guard silences the channel forever (that is
- * exactly why relevant, important papers were analyzed but never sent).
+ * The rule is "do not overtake an older, sendable article the queue is
+ * *actively* working": the row is in flight right now, or a worker touched it
+ * within the grace window. Out-of-window archive rows are neither auto-send
+ * candidates nor blockers. The guard deliberately does NOT mean "never publish
+ * while any older article is unanalyzed" — with an analysis backlog that
+ * always has an older unanalyzed row, so an unbounded guard silences the
+ * channel forever (that is exactly why relevant, important papers were
+ * analyzed but never sent).
  */
-function queueBlockerSubquery(olderThan: { createdAt: unknown; id: unknown }, graceMinutes: number) {
+function queueBlockerSubquery(
+  olderThan: { createdAt: unknown; id: unknown },
+  graceMinutes: number,
+  maxAgeDays: number,
+) {
   const pendingStatusList = sql.join(
     PENDING_QUEUE_STATUSES.map((status) => sql`${status}`),
     sql`, `,
   );
+  const withinAutoSendWindow = maxAgeDays > 0
+    ? sql`AND older.created_at >= now() - make_interval(days => ${maxAgeDays}::int)`
+    : sql``;
   return sql`SELECT 1 FROM news AS older
      WHERE older.analyzed_at IS NULL
        AND older.status IN (${pendingStatusList})
        AND (older.created_at, older.id) < (${olderThan.createdAt}, ${olderThan.id})
+       ${withinAutoSendWindow}
        AND (older.status = 'AI_PROCESSING' OR older.updated_at >= now() - make_interval(mins => ${graceMinutes}::int))`;
 }
 
@@ -132,8 +142,15 @@ function queueBlockerSubquery(olderThan: { createdAt: unknown; id: unknown }, gr
  * How many *actively queued* older rows still stand in front of this article.
  * Used only by the explanation path, never to decide eligibility twice.
  */
-async function countQueueBlockers(article: { createdAt: Date; id: string }, graceMinutes: number): Promise<number> {
+async function countQueueBlockers(
+  article: { createdAt: Date; id: string },
+  graceMinutes: number,
+  maxAgeDays: number,
+): Promise<number> {
   try {
+    const withinAutoSendWindow = maxAgeDays > 0
+      ? sql`${news.createdAt} >= now() - make_interval(days => ${maxAgeDays}::int)`
+      : undefined;
     const [row] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(news)
@@ -142,6 +159,7 @@ async function countQueueBlockers(article: { createdAt: Date; id: string }, grac
           sql`${news.analyzedAt} IS NULL`,
           inArray(news.status, [...PENDING_QUEUE_STATUSES]),
           sql`(${news.createdAt}, ${news.id}) < (${article.createdAt}::timestamptz, ${article.id}::uuid)`,
+          withinAutoSendWindow,
           sql`(${news.status} = 'AI_PROCESSING' OR ${news.updatedAt} >= now() - make_interval(mins => ${graceMinutes}::int))`,
         ),
       );
@@ -157,17 +175,18 @@ async function loadCandidates(rule: AutoSendRule, newsIds?: string[], force = fa
   const targets = expandTargets(rule.destination);
   const batchCap = Math.max(rule.maxItemsPerPass, 25);
   const graceMinutes = readAutoSendQueueGraceMinutes();
+  const maxAgeDays = readAutoSendMaxAgeDays();
 
-  // Bounded arrival-order guard (see `queueBlockerSubquery`). `force` is the
-  // operator's explicit catch-up and never waits for the analysis queue.
+  // Bounded arrival-order guard (see `queueBlockerSubquery`). Out-of-window
+  // archive rows do not stand in front of sendable recent stories. `force` is
+  // the operator's explicit catch-up and never waits for the analysis queue.
   const queueGuard = force
     ? undefined
-    : sql`NOT EXISTS (${queueBlockerSubquery({ createdAt: news.createdAt, id: news.id }, graceMinutes)})`;
+    : sql`NOT EXISTS (${queueBlockerSubquery({ createdAt: news.createdAt, id: news.id }, graceMinutes, maxAgeDays)})`;
 
   // Auto-publishing must not resurrect an old backlog in one go; the freshness
   // window keeps the channel current while everything stays in the library for
   // manual sending. `force` (explicit operator catch-up) ignores it.
-  const maxAgeDays = readAutoSendMaxAgeDays();
   const withinAgeWindow =
     force || maxAgeDays <= 0
       ? undefined
@@ -239,30 +258,57 @@ async function loadCandidates(rule: AutoSendRule, newsIds?: string[], force = fa
  * real, single reason. It is deliberately read-only and never throws.
  */
 export type AutoSendSkip = {
+  title: string;
   code: string;
+  /** Machine-readable reasons shown in the last-run report. */
+  reasons?: string[];
   /** Persian, operator-facing explanation. */
   label: string;
   /** Optional next step for the operator. */
   hint?: string;
 };
 
-export async function explainAutoSendSkip(newsId: string): Promise<AutoSendSkip | null> {
+export async function explainAutoSendSkip(
+  newsId: string,
+  ruleOverride?: AutoSendRule,
+): Promise<AutoSendSkip | null> {
   try {
-    const rule = await resolveAutoSendRule();
+    const rule = ruleOverride ? await applyActiveSendFloors(ruleOverride) : await resolveAutoSendRule();
     const [article] = await db.select().from(news).where(eq(news.id, newsId)).limit(1);
     if (!article) return null;
+    const skip = (details: Omit<AutoSendSkip, "title">): AutoSendSkip => ({ title: article.title, ...details });
 
     if (!article.analyzedAt || !article.summary?.trim()) {
-      return { code: "not_analyzed", label: rejectionReasonLabel("not_analyzed") };
+      return skip({ code: "not_analyzed", label: rejectionReasonLabel("not_analyzed") });
+    }
+    if (article.status === "DUPLICATE" || article.status === "SKIPPED_OFFTOPIC") {
+      return skip({
+        code: "status_not_sendable",
+        reasons: ["status_not_sendable"],
+        label: "وضعیت خبر تکراری یا خارج از موضوع است و برای ارسال خودکار انتخاب نمی‌شود.",
+      });
+    }
+
+    const maxAgeDays = readAutoSendMaxAgeDays();
+    if (maxAgeDays > 0) {
+      const cutoff = new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000);
+      if (article.createdAt < cutoff) {
+        return skip({
+          code: "older_than_auto_window",
+          reasons: ["older_than_auto_window"],
+          label: `این خبر قدیمی‌تر از پنجرهٔ ${maxAgeDays} روزهٔ ارسال خودکار است تا انباشت قدیمی به کانال نرود.`,
+          hint: "برای همین خبر، دستی «ارسال» را بزنید (ارسال دستی بدون محدودیت سنی است) یا AUTO_SEND_MAX_AGE_DAYS را بیشتر کنید.",
+        });
+      }
     }
 
     const targets = expandTargets(rule.destination);
     if (rule.destination === "local") {
-      return {
+      return skip({
         code: "destination_local",
         label: "مقصد ارسال خودکار روی «صندوق محلی» است، نه بله.",
         hint: "در کارت زمان‌بندی یا AUTO_SEND_DESTINATION مقصد را روی «بله» بگذارید.",
-      };
+      });
     }
 
     const sentRows = await db
@@ -276,10 +322,10 @@ export async function explainAutoSendSkip(newsId: string): Promise<AutoSendSkip 
         ),
       );
     if (new Set(sentRows.map((row) => row.destination)).size >= targets.length) {
-      return {
+      return skip({
         code: "already_sent",
         label: "این خبر پیش‌تر به مقصد انتخابی ارسال شده است (ارسال تکراری انجام نمی‌شود).",
-      };
+      });
     }
 
     const [openCandidate] = await db
@@ -298,50 +344,48 @@ export async function explainAutoSendSkip(newsId: string): Promise<AutoSendSkip 
       .orderBy(desc(deliveries.createdAt))
       .limit(1);
     if (openCandidate) {
-      return {
+      return skip({
         code: "pending_manual_review",
         label:
           openCandidate.status === "approved"
             ? "این خبر یک نامزد «تأییدشده» دارد که هنوز ارسال نشده؛ ارسال خودکار وارد رقابت با آن نمی‌شود."
             : "این خبر در صف «انتظار تأیید دستی» است؛ ارسال خودکار عمداً منتظر تصمیم شما می‌ماند.",
         hint: "از «مدیریت ارسال‌ها» این نامزد را تأیید و ارسال کنید (یا رد کنید تا دوباره مشمول ارسال خودکار شود).",
-      };
+      });
     }
 
-    const check = evaluateArticle(article, rule);
+    const aiApprovedPaper =
+      !rule.categories &&
+      article.relevanceGrade !== "rejected" &&
+      article.shouldSend === true &&
+      (article.importanceScore ?? 0) >= 50 &&
+      (article.relevanceScore ?? 0) >= 50 &&
+      (article.noveltyScore ?? 0) >= rule.minNovelty;
+    const check = aiApprovedPaper ? { matches: true, reasons: [] as string[] } : evaluateArticle(article, rule);
     if (!check.matches) {
-      return {
+      return skip({
         code: check.reasons[0] ?? "rule_rejected",
+        reasons: check.reasons,
         label: `حد نصاب‌های ارسال برقرار نیست: ${describeRejectionReasons(check.reasons)} (حداقل اهمیت ${rule.minImportance}، ارتباط ${rule.minRelevance}، تازگی ${rule.minNovelty}).`,
-      };
+      });
     }
 
-    const maxAgeDays = readAutoSendMaxAgeDays();
-    if (maxAgeDays > 0) {
-      const cutoff = new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000);
-      if (article.createdAt < cutoff) {
-        return {
-          code: "older_than_auto_window",
-          label: `این خبر قدیمی‌تر از پنجرهٔ ${maxAgeDays} روزهٔ ارسال خودکار است تا انباشت قدیمی به کانال نرود.`,
-          hint: "برای همین خبر، دستی «ارسال» را بزنید (ارسال دستی بدون محدودیت سنی است) یا AUTO_SEND_MAX_AGE_DAYS را بیشتر کنید.",
-        };
-      }
-    }
-
-    const waiting = await countQueueBlockers(article, readAutoSendQueueGraceMinutes());
+    const waiting = await countQueueBlockers(article, readAutoSendQueueGraceMinutes(), maxAgeDays);
     if (waiting > 0) {
-      return {
+      return skip({
         code: "queue_waiting",
+        reasons: ["queue_waiting"],
         label: `${waiting} خبر قدیمی‌تر همین حالا در حال تحلیل هستند و صف به ترتیب ورود جلو می‌رود؛ این خبر در نوبت بعدی ارسال می‌شود.`,
         hint: "با «تحلیل دسته‌ای صف» یا اجرای زمان‌بندی‌شده، سرِ صف باز می‌شود.",
-      };
+      });
     }
 
-    return {
+    return skip({
       code: "not_picked_this_pass",
+      reasons: ["not_picked_this_pass"],
       label: "خبر واجد شرایط است اما در این نوبت انتخاب نشد (ظرفیت هر اجرا پر شده بود)؛ نوبت بعدی آن را می‌فرستد.",
       hint: `حداکثر ${rule.maxItemsPerPass} خبر در هر اجرا ارسال می‌شود.`,
-    };
+    });
   } catch (error) {
     console.error("[agent] auto-send explanation failed:", String(error).slice(0, 160));
     return null;

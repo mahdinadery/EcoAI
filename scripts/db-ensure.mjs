@@ -237,6 +237,18 @@ const STEPS = [
       "created_at" timestamp with time zone DEFAULT now() NOT NULL
     )`,
   },
+  {
+    name: "table linkedin_connections",
+    sql: `CREATE TABLE IF NOT EXISTS "linkedin_connections" (
+      "id" text PRIMARY KEY DEFAULT 'company-page' NOT NULL,
+      "access_token_ciphertext" text NOT NULL,
+      "refresh_token_ciphertext" text,
+      "expires_at" timestamp with time zone NOT NULL,
+      "scopes" jsonb DEFAULT '[]'::jsonb NOT NULL,
+      "connected_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+    )`,
+  },
 
   // ── Column repair for drifted tables (older milestone shapes) ────────────
   { name: "column news.external_id", sql: `ALTER TABLE "news" ADD COLUMN IF NOT EXISTS "external_id" text` },

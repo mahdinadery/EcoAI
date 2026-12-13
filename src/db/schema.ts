@@ -399,6 +399,21 @@ export const agentSchedules = pgTable("agent_schedules", {
 });
 
 /**
+ * Encrypted LinkedIn OAuth credentials for the single company-page integration.
+ * Tokens are encrypted at rest with LINKEDIN_TOKEN_ENCRYPTION_KEY and never
+ * returned by API routes or exposed to client components.
+ */
+export const linkedinConnections = pgTable("linkedin_connections", {
+  id: text("id").primaryKey().default("company-page"),
+  accessTokenCiphertext: text("access_token_ciphertext").notNull(),
+  refreshTokenCiphertext: text("refresh_token_ciphertext"),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  scopes: jsonb("scopes").notNull().$type<string[]>().default(sql`'[]'::jsonb`),
+  connectedAt: timestamp("connected_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+/**
  * Short links for delivery messages (additive). One deterministic slug per
  * target URL; the public `/s/[slug]` route redirects and counts clicks. The
  * long source URL always stays on `news.url` — only the rendered message is

@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 export const LINKEDIN_AUTHORIZATION_ENDPOINT = "https://www.linkedin.com/oauth/v2/authorization";
 export const LINKEDIN_TOKEN_ENDPOINT = "https://www.linkedin.com/oauth/v2/accessToken";
 export const LINKEDIN_OAUTH_CALLBACK_PATH = "/api/integrations/linkedin/callback";
+export const DEFAULT_LINKEDIN_REDIRECT_URI = `https://ecoai-d22f.onrender.com${LINKEDIN_OAUTH_CALLBACK_PATH}`;
 export const LINKEDIN_OAUTH_STATE_COOKIE = "linkedin_oauth_state";
 export const LINKEDIN_OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
@@ -39,17 +40,22 @@ function parseRedirectUri(raw: string, isProduction: boolean): string {
   return uri.toString();
 }
 
+export function readLinkedInRedirectUri(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const rawRedirectUri = value(env, "LINKEDIN_REDIRECT_URI") || DEFAULT_LINKEDIN_REDIRECT_URI;
+  return parseRedirectUri(rawRedirectUri, value(env, "NODE_ENV") === "production");
+}
+
 export function readLinkedInOAuthConfig(
   env: Record<string, string | undefined> = process.env,
 ): LinkedInOAuthConfig {
   const clientId = value(env, "LINKEDIN_CLIENT_ID");
   const clientSecret = value(env, "LINKEDIN_CLIENT_SECRET");
-  const rawRedirectUri = value(env, "LINKEDIN_REDIRECT_URI");
   const scopes = value(env, "LINKEDIN_SCOPES").split(/\s+/).filter(Boolean);
   const missing = [
     !clientId ? "LINKEDIN_CLIENT_ID" : "",
     !clientSecret ? "LINKEDIN_CLIENT_SECRET" : "",
-    !rawRedirectUri ? "LINKEDIN_REDIRECT_URI" : "",
     scopes.length === 0 ? "LINKEDIN_SCOPES" : "",
   ].filter(Boolean);
 
@@ -63,7 +69,7 @@ export function readLinkedInOAuthConfig(
   return {
     clientId,
     clientSecret,
-    redirectUri: parseRedirectUri(rawRedirectUri, value(env, "NODE_ENV") === "production"),
+    redirectUri: readLinkedInRedirectUri(env),
     scopes,
   };
 }

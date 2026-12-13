@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { ThemeToggle } from "./theme-toggle";
 
-type NavIconName = "dashboard" | "sources" | "news" | "agent" | "bale" | "reports" | "settings" | "aiConfig";
+type NavIconName = "dashboard" | "sources" | "news" | "agent" | "bale" | "reports" | "settings" | "aiConfig" | "linkedin";
 
 type NavItem = {
   label: string;
@@ -20,6 +20,7 @@ const navItems: NavItem[] = [
   { label: "مدیریت اخبار", icon: "reports", href: "/admin/news" },
   { label: "منابع خبری", icon: "sources", href: "/admin/news-sources" },
   { label: "پروندهٔ ناشران و نهادها", icon: "reports", href: "/admin/entities" },
+  { label: "صفحهٔ شرکت LinkedIn", icon: "linkedin", href: "/admin/linkedin" },
   { label: "انتشار و ارسال‌ها", icon: "bale", href: "/admin/deliveries" },
   { label: "Agent", icon: "agent" },
   { label: "بله", icon: "bale" },
@@ -74,6 +75,12 @@ function NavIcon({ name }: { name: NavIconName }) {
       <>
         <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
         <circle cx="12" cy="12" r="3.5" />
+      </>
+    ),
+    linkedin: (
+      <>
+        <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+        <path d="M8 10v7M8 7.2v.1M12 17v-7m0 3a3 3 0 0 1 6 0v4" />
       </>
     ),
   };

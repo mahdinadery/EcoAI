@@ -413,6 +413,14 @@ export const linkedinConnections = pgTable("linkedin_connections", {
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
 
+/** Non-secret LinkedIn company-page target settings. */
+export const linkedinCompanyPageSettings = pgTable("linkedin_company_page_settings", {
+  id: text("id").primaryKey().default("company-page"),
+  companyPageUrl: text("company_page_url"),
+  organizationUrn: text("organization_urn"),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
 /**
  * Short links for delivery messages (additive). One deterministic slug per
  * target URL; the public `/s/[slug]` route redirects and counts clicks. The

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildLinkedInAuthorizationUrl,
+  DEFAULT_LINKEDIN_REDIRECT_URI,
   LINKEDIN_OAUTH_CALLBACK_PATH,
   matchesOAuthState,
   readLinkedInOAuthConfig,
+  readLinkedInRedirectUri,
 } from "../src/lib/linkedin/oauth.ts";
 import { decryptLinkedInToken, encryptLinkedInToken, parseLinkedInEncryptionKey } from "../src/lib/linkedin/token-crypto.ts";
 
@@ -24,6 +26,13 @@ test("LinkedIn OAuth config requires exact callback path, HTTPS, and approved sc
   assert.throws(() => readLinkedInOAuthConfig(env({ LINKEDIN_SCOPES: "  " })), /LINKEDIN_SCOPES/);
   assert.throws(() => readLinkedInOAuthConfig(env({ LINKEDIN_REDIRECT_URI: "https://ecoai.example.com/callback" })), /path must be exactly/);
   assert.throws(() => readLinkedInOAuthConfig(env({ LINKEDIN_REDIRECT_URI: `http://ecoai.example.com${LINKEDIN_OAUTH_CALLBACK_PATH}` })), /HTTPS/);
+});
+
+test("LinkedIn redirect URI uses the configured production default when omitted", () => {
+  const config = readLinkedInOAuthConfig(env({ LINKEDIN_REDIRECT_URI: undefined }));
+  assert.equal(config.redirectUri, DEFAULT_LINKEDIN_REDIRECT_URI);
+  assert.equal(readLinkedInRedirectUri(env({ LINKEDIN_REDIRECT_URI: undefined })), DEFAULT_LINKEDIN_REDIRECT_URI);
+  assert.throws(() => readLinkedInRedirectUri(env({ LINKEDIN_REDIRECT_URI: "https://user:pass@ecoai.example.com/api/integrations/linkedin/callback" })), /credentials/);
 });
 
 test("local OAuth callback may use HTTP outside production only", () => {

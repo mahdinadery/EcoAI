@@ -249,6 +249,15 @@ const STEPS = [
       "updated_at" timestamp with time zone DEFAULT now() NOT NULL
     )`,
   },
+  {
+    name: "table linkedin_company_page_settings",
+    sql: `CREATE TABLE IF NOT EXISTS "linkedin_company_page_settings" (
+      "id" text PRIMARY KEY DEFAULT 'company-page' NOT NULL,
+      "company_page_url" text,
+      "organization_urn" text,
+      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+    )`,
+  },
 
   // ── Column repair for drifted tables (older milestone shapes) ────────────
   { name: "column news.external_id", sql: `ALTER TABLE "news" ADD COLUMN IF NOT EXISTS "external_id" text` },

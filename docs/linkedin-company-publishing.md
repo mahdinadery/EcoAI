@@ -1,48 +1,55 @@
-# اتصال OAuth برای انتشار در صفحهٔ شرکت LinkedIn
+# آماده‌سازی اتصال صفحهٔ شرکت LinkedIn
 
-این مرحله زیرساخت امن اتصال را اضافه می‌کند؛ **هنوز هیچ پستی منتشر نمی‌شود**. انتشار واقعی فید در گام بعد، پس از تأیید scopeهای اپ و مشخص‌شدن شناسهٔ صفحهٔ شرکت، به مسیر ارسال اضافه خواهد شد.
+این بخش EcoAI را برای اتصال امن به **فید صفحهٔ شرکت LinkedIn** آماده می‌کند. صفحهٔ مدیریت و ذخیرهٔ تنظیمات اضافه شده‌اند، اما انتشار پست واقعی هنوز پیاده‌سازی یا فعال نیست. این کار روی پروفایل شخصی یا پیام خصوصی انجام نمی‌شود.
+
+## صفحهٔ مدیریت
+
+پس از استقرار نسخهٔ دارای این تغییر، از مسیر زیر وارد شو:
+
+```text
+https://ecoai-d22f.onrender.com/admin/linkedin
+```
+
+صفحهٔ مدیریت با `ADMIN_ACCESS_KEY` موجود قفل می‌شود. در آن می‌توانی لینک عمومی صفحهٔ شرکت را ذخیره کنی و در صورت دسترسی، شناسهٔ عددی سازمان یا URN را هم وارد کنی. لینک ذخیره‌شده به شکل canonical `https://www.linkedin.com/company/<slug>/` نگهداری می‌شود؛ query string و بخش‌های اضافی URL ذخیره نمی‌شوند. شناسهٔ عددی به `urn:li:organization:<id>` تبدیل می‌شود. واردکردن URN فعلاً اختیاری است و توکن یا Client Secret در UI نمایش داده نمی‌شود.
 
 ## Redirect URI
 
-EcoAI روی Next.js است و مسیر callback آن این است:
+مسیر callback این است:
 
 ```text
 /api/integrations/linkedin/callback
 ```
 
-URI کامل برابر است با:
+Redirect URI پیش‌فرض production:
 
 ```text
-https://<دامنهٔ عمومی EcoAI>/api/integrations/linkedin/callback
+https://ecoai-d22f.onrender.com/api/integrations/linkedin/callback
 ```
 
-از دامنهٔ واقعی سرویس مستقرشده استفاده کنید؛ مقدار نمونهٔ workflow یا آدرس preview را جای دامنهٔ production نگذارید. URI کامل را هم در `LINKEDIN_REDIRECT_URI` سرور و هم در LinkedIn Developer Portal → اپ → **Auth** → **Authorized redirect URLs** دقیقاً یکسان ثبت کنید. مسیر، پروتکل، پورت و slash انتهایی باید تطابق داشته باشند. برای deployment، HTTPS لازم است.
+این URL باید دقیقاً در LinkedIn Developer Portal → اپ Eco AI → **Auth** → **Authorized redirect URLs** ثبت شده باشد. اگر دامنهٔ deployment تغییر کند، `LINKEDIN_REDIRECT_URI` را در environment settings سرور به callback همان دامنه تنظیم کن. مسیر callback در این محصول ثابت است.
 
-## متغیرهای سرور
+## متغیرهای محیطی سمت سرور
 
-در secret/environment settings میزبان تنظیم شوند، نه در مرورگر، Git یا چت:
+این مقادیر را فقط در secret/environment settings میزبان تنظیم کن؛ نه در مرورگر، Git یا چت:
 
 - `LINKEDIN_CLIENT_ID`
 - `LINKEDIN_CLIENT_SECRET`
-- `LINKEDIN_REDIRECT_URI`
-- `LINKEDIN_SCOPES` — نام scopeهای واقعاً تأییدشده برای اپ، جداشده با فاصله. انتشار در صفحهٔ شرکت معمولاً به مجوز سازمانی انتشار مانند `w_organization_social` نیاز دارد.
-- `LINKEDIN_TOKEN_ENCRYPTION_KEY` — کلید ۳۲‌بایتی Base64؛ نمونهٔ تولید: `openssl rand -base64 32`. این کلید را جدا و امن نگه دارید؛ از دست‌دادنش توکن ذخیره‌شده را غیرقابل‌خواندن می‌کند.
+- `LINKEDIN_REDIRECT_URI` — برای دامنهٔ production فعلی مقدار پیش‌فرض بالا استفاده می‌شود؛ در deployment دیگر override کن.
+- `LINKEDIN_SCOPES` — scopeهای مجاز اپ، جداشده با فاصله. برای هدف انتشار سازمانی باید `w_organization_social` در scopeهای درخواستی باشد.
+- `LINKEDIN_TOKEN_ENCRYPTION_KEY` — کلید ۳۲‌بایتی Base64؛ نمونهٔ تولید: `openssl rand -base64 32`. آن را در secret manager نگه‌دار؛ از دست‌دادنش توکن‌های رمزگذاری‌شده را غیرقابل‌خواندن می‌کند.
 - `ADMIN_ACCESS_KEY` — اتصال LinkedIn عمداً در صورت تنظیم‌نبودن این کلید fail-closed است.
 
-## آغاز اتصال
+صفحهٔ مدیریت فقط وجود/قالب تنظیمات سرور را می‌سنجد. از روی این تنظیمات نمی‌توان فهمید LinkedIn scope را برای اپ تأیید کرده یا نه؛ تأیید دسترسی را در Developer Portal بررسی کن.
 
-بعد از استقرار نسخه‌ای که این مسیرها را دارد و تنظیم متغیرها، با نشست مدیریتی فعال، این مسیر را باز کنید:
+## اتصال OAuth
 
-```text
-https://<دامنهٔ عمومی EcoAI>/api/integrations/linkedin/connect
-```
+دکمهٔ اتصال در `/admin/linkedin` فقط وقتی پیش‌نیازهای سرور حاضر باشند فعال می‌شود. OAuth از `state` تصادفی و کوتاه‌عمر استفاده می‌کند. callback کد را سمت سرور با Client Secret مبادله کرده و access/refresh token را با AES-256-GCM در جدول `linkedin_connections` ذخیره می‌کند. پاسخ status توکن را افشا نمی‌کند.
 
-اتصال از OAuth `state` تصادفی و کوتاه‌عمر استفاده می‌کند. callback کد را سمت سرور با Client Secret مبادله می‌کند و access/refresh token را با AES-256-GCM در جدول `linkedin_connections` ذخیره می‌کند. API هیچ‌وقت خود توکن‌ها را برنمی‌گرداند. وضعیت اتصال و scopeهای درخواستی (نه تأیید قطعی از سمت LinkedIn) در این مسیر قابل بررسی است:
+تنظیمات غیرمحرمانهٔ صفحه در جدول `linkedin_company_page_settings` ذخیره می‌شوند. در صورت اجرای دستی migration/راه‌اندازی دیتابیس، `npm run db:ensure` جدول‌های لازم را به‌صورت افزایشی می‌سازد.
 
-```text
-/api/integrations/linkedin/status
-```
+## مرز این مرحله
 
-## محدودیت این مرحله
-
-توکن access فعلی را در درخواست یا پیام نفرستید؛ OAuth مسیر امنی برای اتصال مجدد است. برای انتشار پست واقعی، علاوه بر scopeهای تأییدشده، باید شناسهٔ سازمان/صفحه (URN) و نسخهٔ API مورد استفاده تنظیم و endpoint انتشار به جریان محتوا افزوده شود. LinkedIn ممکن است scope را فقط پس از تأیید محصول/API در اپ فعال کند.
+- هیچ درخواست انتشار LinkedIn یا endpoint ارسال پست در این تغییر وجود ندارد.
+- صرفاً مدیر بودن صفحه و داشتن `w_organization_social` در environment، تأیید LinkedIn یا موفقیت انتشار را تضمین نمی‌کند.
+- قبل از پیاده‌سازی/فعال‌کردن انتشار، لینک صفحه و URN واقعی را ثبت و تطبیق بده، scopeهای تأییدشده و نسخه/API لازم را بررسی کن و مسیر ارسال را جداگانه اضافه و تست کن.
+- هیچ access token، refresh token یا Client Secret را در UI مرورگر یا چت وارد نکن؛ برای اتصال از OAuth استفاده می‌شود.

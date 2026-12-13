@@ -211,6 +211,18 @@ test("db-ensure: clean database gets every FK and index, with zero warnings and 
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'linkedin_connections'`,
     );
     assert.equal(linkedinTables[0].n, 1, "encrypted LinkedIn token table should be created by db-ensure");
+    const { rows: linkedinSettingsTables } = await harness.query(
+      `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'linkedin_company_page_settings'`,
+    );
+    assert.equal(linkedinSettingsTables[0].n, 1, "LinkedIn company-page settings table should be created by db-ensure");
+    const { rows: linkedinSettingsColumns } = await harness.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'linkedin_company_page_settings' ORDER BY column_name`,
+    );
+    assert.deepEqual(
+      linkedinSettingsColumns.map((column) => column.column_name),
+      ["company_page_url", "id", "organization_urn", "updated_at"],
+      "LinkedIn company-page settings should have the expected additive schema",
+    );
 
     for (const s of INDEX_STEPS) {
       const name = s.name.replace("index ", "");

@@ -207,6 +207,10 @@ test("db-ensure: clean database gets every FK and index, with zero warnings and 
     harness.warnings.length = 0;
     await runAllSteps(harness);
     assert.deepEqual(harness.warnings, [], "clean run must not warn");
+    const { rows: linkedinTables } = await harness.query(
+      `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'linkedin_connections'`,
+    );
+    assert.equal(linkedinTables[0].n, 1, "encrypted LinkedIn token table should be created by db-ensure");
 
     for (const s of INDEX_STEPS) {
       const name = s.name.replace("index ", "");

@@ -57,6 +57,15 @@ function runWorkflowScript(script, { env = {}, cwd } = {}) {
   });
 }
 
+test("auto-publish also ticks after successful ingestion on main", async () => {
+  const source = await readFile(new URL("../.github/workflows/scheduled-agent.yml", import.meta.url), "utf8");
+  assert.match(source, /workflow_run:\s*\n\s*workflows: \["Scheduled news ingest"\]\s*\n\s*types: \[completed\]/);
+  assert.match(source, /github\.event\.workflow_run\.head_branch == 'main'/);
+  assert.match(source, /github\.event\.workflow_run\.event == 'schedule'/);
+  assert.match(source, /github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(source, /cron: "\*\/5 \* \* \* \*"/);
+});
+
 test("scheduled workflows fail visibly when APP_URL is absent", async () => {
   const dir = await mkdtemp(join(tmpdir(), "scheduled-workflow-test-"));
   try {

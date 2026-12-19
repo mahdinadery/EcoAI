@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseLinkedInCompanyPageInput } from "../src/lib/linkedin/company-page-input.ts";
 
+test("the owner's LinkedIn admin URL normalizes to the canonical company URL and organization URN", () => {
+  assert.deepEqual(
+    parseLinkedInCompanyPageInput({
+      companyPageUrl: "https://www.linkedin.com/company/147116980/admin",
+      organizationUrn: "147116980",
+    }),
+    {
+      companyPageUrl: "https://www.linkedin.com/company/147116980/",
+      organizationUrn: "urn:li:organization:147116980",
+    },
+  );
+});
+
 test("company-page settings normalize public LinkedIn company URLs and numeric organization IDs", () => {
   assert.deepEqual(
     parseLinkedInCompanyPageInput({

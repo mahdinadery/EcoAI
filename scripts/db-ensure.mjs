@@ -258,6 +258,12 @@ const STEPS = [
       "updated_at" timestamp with time zone DEFAULT now() NOT NULL
     )`,
   },
+  {
+    name: "seed linkedin_company_page_settings default",
+    sql: `INSERT INTO "linkedin_company_page_settings" ("id", "company_page_url", "organization_urn")
+      VALUES ('company-page', 'https://www.linkedin.com/company/147116980/', 'urn:li:organization:147116980')
+      ON CONFLICT ("id") DO NOTHING`,
+  },
 
   // ── Column repair for drifted tables (older milestone shapes) ────────────
   { name: "column news.external_id", sql: `ALTER TABLE "news" ADD COLUMN IF NOT EXISTS "external_id" text` },

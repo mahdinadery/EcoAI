@@ -223,6 +223,13 @@ test("db-ensure: clean database gets every FK and index, with zero warnings and 
       ["company_page_url", "id", "organization_urn", "updated_at"],
       "LinkedIn company-page settings should have the expected additive schema",
     );
+    const { rows: linkedinSettings } = await harness.query(
+      `SELECT company_page_url, organization_urn FROM linkedin_company_page_settings WHERE id = 'company-page'`,
+    );
+    assert.deepEqual(linkedinSettings[0], {
+      company_page_url: "https://www.linkedin.com/company/147116980/",
+      organization_urn: "urn:li:organization:147116980",
+    }, "new databases should be preconfigured with the company page supplied by the owner");
 
     for (const s of INDEX_STEPS) {
       const name = s.name.replace("index ", "");
@@ -239,9 +246,20 @@ test("db-ensure: clean database gets every FK and index, with zero warnings and 
       assert.ok((await fkConstraintNames(harness, table)).includes(expected), `missing FK: ${expected}`);
     }
 
+    await harness.query(
+      `UPDATE linkedin_company_page_settings SET company_page_url = $1, organization_urn = $2 WHERE id = 'company-page'`,
+      ["https://www.linkedin.com/company/custom-page/", "urn:li:organization:246802468"],
+    );
     harness.warnings.length = 0;
     await runAllSteps(harness);
     assert.deepEqual(harness.warnings, [], "second clean run must not warn either");
+    const { rows: preservedLinkedInSettings } = await harness.query(
+      `SELECT company_page_url, organization_urn FROM linkedin_company_page_settings WHERE id = 'company-page'`,
+    );
+    assert.deepEqual(preservedLinkedInSettings[0], {
+      company_page_url: "https://www.linkedin.com/company/custom-page/",
+      organization_urn: "urn:li:organization:246802468",
+    }, "db-ensure must not overwrite company-page settings changed by an admin");
   } finally {
     await harness.close();
   }

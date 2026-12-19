@@ -10,7 +10,9 @@
 https://ecoai-d22f.onrender.com/admin/linkedin
 ```
 
-صفحهٔ مدیریت با `ADMIN_ACCESS_KEY` موجود قفل می‌شود. در آن می‌توانی لینک عمومی صفحهٔ شرکت را ذخیره کنی و در صورت دسترسی، شناسهٔ عددی سازمان یا URN را هم وارد کنی. لینک ذخیره‌شده به شکل canonical `https://www.linkedin.com/company/<slug>/` نگهداری می‌شود؛ query string و بخش‌های اضافی URL ذخیره نمی‌شوند. شناسهٔ عددی به `urn:li:organization:<id>` تبدیل می‌شود. واردکردن URN فعلاً اختیاری است و توکن یا Client Secret در UI نمایش داده نمی‌شود.
+صفحهٔ مدیریت با `ADMIN_ACCESS_KEY` موجود قفل می‌شود. لینک ارسالی مدیر صفحه (`https://www.linkedin.com/company/147116980/admin`) به آدرس canonical عمومی `https://www.linkedin.com/company/147116980/` و شناسهٔ سازمان `urn:li:organization:147116980` تبدیل شده است. اجرای `db:ensure` این هدف را فقط برای نصب اولیه وارد می‌کند؛ تنظیم دیگری که از صفحهٔ مدیریت ذخیره شده باشد بازنویسی نمی‌شود.
+
+در صفحهٔ مدیریت می‌توانی بعداً لینک یا URN را ویرایش کنی. لینک ذخیره‌شده به شکل canonical `https://www.linkedin.com/company/<slug>/` نگهداری می‌شود؛ query string و بخش‌های اضافی URL ذخیره نمی‌شوند. شناسهٔ عددی به `urn:li:organization:<id>` تبدیل می‌شود. واردکردن URN در UI اختیاری است و توکن یا Client Secret نمایش داده نمی‌شود.
 
 ## Redirect URI
 

@@ -13,10 +13,15 @@ name: Scheduled auto-publish (analysis + Bale)
 #   ADMIN_ACCESS_KEY same value as ADMIN_ACCESS_KEY in Render Environment
 #
 # GitHub only runs `schedule` on the default branch (`main`). Use "Run workflow" to test.
+# A successful ingest run also triggers a tick as a fallback if this workflow's own
+# scheduled event is delayed; slot claiming keeps overlapping ticks idempotent.
 
 on:
   schedule:
     - cron: "*/5 * * * *"
+  workflow_run:
+    workflows: ["Scheduled news ingest"]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +30,7 @@ concurrency:
 
 jobs:
   tick:
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

@@ -63,7 +63,12 @@ export function PodcastVoiceCard({ adminKey }: { adminKey: string }) {
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<SampleResult | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [weeklyAudioUrl, setWeeklyAudioUrl] = useState<string | null>(null);
+  const [weeklyFormat, setWeeklyFormat] = useState<"wav" | "mp3">("wav");
+  const [weeklyBusy, setWeeklyBusy] = useState(false);
+  const [weeklyError, setWeeklyError] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
+  const weeklyUrlRef = useRef<string | null>(null);
 
   // The page already gated access and hands the key down as a prop; it travels in a
   // header so the probe never reads the URL (same convention as the AI console).
@@ -103,6 +108,7 @@ export function PodcastVoiceCard({ adminKey }: { adminKey: string }) {
     void loadCapability();
     return () => {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      if (weeklyUrlRef.current) URL.revokeObjectURL(weeklyUrlRef.current);
     };
   }, [loadCapability]);
 
@@ -148,6 +154,41 @@ export function PodcastVoiceCard({ adminKey }: { adminKey: string }) {
       setError(runError instanceof Error ? runError.message : "خطای نامشخص");
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Manual weekly download only — no Bale or Telegram delivery is attempted. */
+  const buildWeeklyPodcast = async () => {
+    setWeeklyBusy(true);
+    setWeeklyError(null);
+    if (weeklyUrlRef.current) {
+      URL.revokeObjectURL(weeklyUrlRef.current);
+      weeklyUrlRef.current = null;
+    }
+    setWeeklyAudioUrl(null);
+    try {
+      const response = await fetch("/api/admin/podcast/weekly", {
+        method: "POST",
+        headers,
+        cache: "no-store",
+      });
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!contentType.includes("audio/")) {
+        const data = (await response.json().catch(() => null)) as { message?: string } | null;
+        setWeeklyError(
+          String(data?.message ?? (response.ok ? "پاسخ سرویس فایل صوتی نبود." : `خطا (${response.status})`)),
+        );
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      weeklyUrlRef.current = url;
+      setWeeklyFormat(contentType.includes("wav") ? "wav" : "mp3");
+      setWeeklyAudioUrl(url);
+    } catch (error) {
+      setWeeklyError(error instanceof Error ? error.message : "ساخت پادکست هفتگی ناموفق بود.");
+    } finally {
+      setWeeklyBusy(false);
     }
   };
 
@@ -269,6 +310,33 @@ export function PodcastVoiceCard({ adminKey }: { adminKey: string }) {
               </button>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <button
+              className="rounded-lg border border-brand px-4 py-2 text-sm font-bold text-brand disabled:opacity-60"
+              disabled={weeklyBusy}
+              onClick={() => void buildWeeklyPodcast()}
+              type="button"
+            >
+              {weeklyBusy ? "در حال ساخت پادکست هفتگی…" : "ساخت پادکست هفتگی و دانلود"}
+            </button>
+            <span className="text-xs text-muted">فقط دانلود دستی؛ بدون ارسال خودکار به Bale یا تلگرام.</span>
+          </div>
+          {weeklyError ? (
+            <p className="rounded-lg bg-danger-soft p-2 text-xs leading-5 text-danger-ink">{weeklyError}</p>
+          ) : null}
+          {weeklyAudioUrl ? (
+            <div className="space-y-1 rounded-lg bg-surface-2 p-3">
+              <p className="text-sm font-bold">پادکست هفتگی آماده است</p>
+              <audio controls src={weeklyAudioUrl} />
+              <a
+                className="inline-block text-xs text-brand underline"
+                download={`ecoai-weekly-podcast.${weeklyFormat}`}
+                href={weeklyAudioUrl}
+              >
+                دانلود فایل پادکست هفتگی
+              </a>
+            </div>
+          ) : null}
           {audioUrl ? (
             <div className="space-y-1">
               <audio controls src={audioUrl} />

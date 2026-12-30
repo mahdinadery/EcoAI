@@ -10,7 +10,7 @@
  * module deliberately mirrors `src/lib/bale/client.ts` (same envelope, same
  * redaction, same hard timeout) while adding the two things Telegram needs and
  * Bale does not: HTML escaping (Telegram's legacy Markdown is unforgiving) and
- * an inline keyboard button for the source link.
+ * an inline keyboard button for the source link at the end of the message.
  */
 
 const TELEGRAM_API_BASE_URL = "https://api.telegram.org/bot";
@@ -135,11 +135,14 @@ export function candidateTelegramChatIds(normalized: string): string[] {
  * duplicated: one template, one canonical message, two renderings.
  */
 const MD_LINK = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
-/** Same pattern without `/g`, so capture groups survive (`String.match` drops them globally). */
-const MD_LINK_FIRST = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/;
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>]/g, (char) => (char === "&" ? "&amp;" : char === "<" ? "&lt;" : "&gt;"));
+}
+
+/** URL attributes need quote escaping as well as the normal HTML escaping. */
+function escapeHtmlAttribute(value: string): string {
+  return escapeHtml(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 /** Removes the backslash escaping the Markdown builder inserts. */
@@ -166,7 +169,7 @@ export function markdownMessageToHtml(text: string): string {
     out += segmentToHtml(text.slice(cursor, index));
     const url = match[2] ?? "";
     const label = (match[1] ?? "").trim() || url;
-    out += `<a href="${escapeHtml(url)}">${escapeHtml(unescapeMarkdown(label))}</a>`;
+    out += `<a href="${escapeHtmlAttribute(url)}">${escapeHtml(unescapeMarkdown(label))}</a>`;
     cursor = index + match[0].length;
   }
   out += segmentToHtml(text.slice(cursor));
@@ -185,13 +188,47 @@ export function stripHtmlForPlainFallback(html: string): string {
     .replace(/&gt;/g, ">");
 }
 
-/** First http(s) link in the message — used for the "read the full story" button. */
+/**
+ * The source URL used for the inline button. Prefer an explicitly labelled
+ * source link; otherwise retain the old first-link behaviour for custom templates.
+ */
 export function extractPrimaryUrl(text: string): string | null {
-  const link = text.match(MD_LINK_FIRST);
+  const links = [...text.matchAll(MD_LINK)];
+  const sourceLink = links.find((match) => /لینک اصلی/.test(match[1] ?? ""));
+  const link = sourceLink ?? links[0];
   if (link?.[2]) return link[2];
   const bare = text.match(/https?:\/\/\S+/);
   if (!bare?.[0]) return null;
   return bare[0].replace(/[),.;،]+$/, "");
+}
+
+/** `mdLink` percent-encodes spaces and parentheses; compare both forms. */
+function normalizeMarkdownUrl(value: string): string {
+  return value.replace(/[() ]/g, (char) => (char === " " ? "%20" : char === "(" ? "%28" : "%29"));
+}
+
+function sameMarkdownUrl(left: string, right: string): boolean {
+  return left === right || normalizeMarkdownUrl(left) === normalizeMarkdownUrl(right);
+}
+
+/**
+ * Remove the existing primary Markdown link before attaching the Telegram button.
+ * The source remains available in the button instead of appearing twice in the body.
+ */
+function removePrimaryMarkdownLink(text: string, url: string): string {
+  const links = [...text.matchAll(MD_LINK)];
+  const match =
+    links.find(
+      (candidate) =>
+        sameMarkdownUrl(candidate[2] ?? "", url) && /لینک اصلی/.test(candidate[1] ?? ""),
+    ) ?? links.find((candidate) => sameMarkdownUrl(candidate[2] ?? "", url));
+  if (!match || match.index === undefined) return text;
+
+  const start = match.index;
+  const end = start + match[0].length;
+  return `${text.slice(0, start)}${text.slice(end)}`
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /**
@@ -355,16 +392,17 @@ export function isChatNotFoundError(res: TelegramApiResult<unknown> | TelegramSe
 export type TelegramSendOptions = {
   /** Send as HTML (default). `null` forces a plain-text message. */
   parseMode?: "HTML" | null;
-  /** Opens the inline button under the message (source link). */
+  /** Adds an inline source button below this message. */
   buttonUrl?: string | null;
   buttonLabel?: string;
 };
 
-export const DEFAULT_BUTTON_LABEL = "متن کامل خبر 🔗";
+/** The generic label works for articles, reports and other content types. */
+export const DEFAULT_BUTTON_LABEL = "لینک اصلی";
 
 /**
- * Sends one text message to the configured Telegram chat, optionally with an
- * inline keyboard button under it.
+ * Sends one text message to the configured Telegram chat. When `buttonUrl` is
+ * provided, a standard Telegram inline button is attached below the message.
  *
  * Resilience mirrors the Bale client, because a markup problem must never cost
  * a delivery: an HTML rejection retries the same chunk as plain text, an
@@ -375,19 +413,19 @@ export async function sendTelegramMessage(
   text: string,
   options: TelegramSendOptions = {},
 ): Promise<TelegramSendResult> {
+  const parseMode = options.parseMode === undefined ? ("HTML" as const) : options.parseMode;
   const message = text.trim();
   if (!message) return failure("empty_message", "Message text is empty.");
+  const buttonUrl = options.buttonUrl?.trim() || null;
+  const buttonLabel = (options.buttonLabel ?? DEFAULT_BUTTON_LABEL).trim() || DEFAULT_BUTTON_LABEL;
+  const replyMarkup = buttonUrl
+    ? { inline_keyboard: [[{ text: buttonLabel, url: buttonUrl }]] }
+    : null;
   if (!trimToUndefined(process.env.TELEGRAM_BOT_TOKEN)) {
     return failure("missing_token", "TELEGRAM_BOT_TOKEN is not configured.");
   }
   const chatId = normalizeTelegramChatId(process.env.TELEGRAM_CHAT_ID);
   if (!chatId) return failure("missing_chat_id", "TELEGRAM_CHAT_ID is not configured.");
-
-  const parseMode = options.parseMode === undefined ? ("HTML" as const) : options.parseMode;
-  const replyMarkup =
-    options.buttonUrl?.trim()
-      ? { inline_keyboard: [[{ text: (options.buttonLabel ?? DEFAULT_BUTTON_LABEL).trim(), url: options.buttonUrl.trim() }]] }
-      : null;
 
   const sendOnce = async (targetChatId: string): Promise<TelegramApiResult<{ message_id?: unknown }>> => {
     const base: Record<string, unknown> = {
@@ -413,8 +451,13 @@ export async function sendTelegramMessage(
     }
 
     // Unbalanced markup (or a markup Telegram refuses) must not lose the news.
+    // Send readable plain text rather than leaking HTML tags in the fallback.
     if (!res.ok && parseMode && !isChatNotFoundError(res)) {
-      res = await callTelegramApi<{ message_id?: unknown }>("sendMessage", base);
+      const plainBase = {
+        ...base,
+        text: parseMode === "HTML" ? stripHtmlForPlainFallback(message) : message,
+      };
+      res = await callTelegramApi<{ message_id?: unknown }>("sendMessage", plainBase);
     }
     return res;
   };
@@ -450,21 +493,31 @@ export async function sendTelegramMessage(
 
 /**
  * Sends the full message as one or more chunks (Telegram rejects > 4096 chars,
- * exactly like Bale). Only a real API confirmation returns `ok`.
+ * exactly like Bale). A requested source URL becomes a standard Telegram inline
+ * button on the final chunk. If the publishing template already contains that
+ * link, it is removed from the body instead of duplicated. Only a real API
+ * confirmation returns `ok`.
  */
 export async function sendTelegramMessageWithChunks(
   text: string,
   options: { buttonUrl?: string | null; buttonLabel?: string } = {},
 ): Promise<TelegramSendResult> {
-  const chunks = splitTelegramMessage(markdownMessageToHtml(text.trim()));
+  const message = text.trim();
+  if (!message) return failure("empty_message", "Message text is empty.");
+
+  const requestedUrl = options.buttonUrl !== undefined ? options.buttonUrl?.trim() : extractPrimaryUrl(message);
+  const buttonUrl = requestedUrl || null;
+  const buttonLabel = (options.buttonLabel ?? DEFAULT_BUTTON_LABEL).trim() || DEFAULT_BUTTON_LABEL;
+  const content = buttonUrl ? removePrimaryMarkdownLink(message, buttonUrl) : message;
+  const chunks = splitTelegramMessage(markdownMessageToHtml(content));
   if (chunks.length === 0) return failure("empty_message", "Message text is empty.");
 
   let lastMessageId: string | null = null;
   for (let i = 0; i < chunks.length; i += 1) {
-    // The button belongs under the first chunk only (a digest repeats nothing).
     const result = await sendTelegramMessage(chunks[i]!, {
-      buttonUrl: i === 0 ? (options.buttonUrl ?? null) : null,
-      buttonLabel: options.buttonLabel,
+      parseMode: "HTML",
+      buttonUrl: i === chunks.length - 1 ? buttonUrl : null,
+      buttonLabel,
     });
     if (!result.ok) return result;
     lastMessageId = result.messageId ?? lastMessageId;

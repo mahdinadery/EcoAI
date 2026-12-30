@@ -97,8 +97,8 @@ function value(varName: PublishingTemplateVar, article: NewsRow): string {
     case "sourceName":
       return escapeMd(article.source);
     case "originalUrl":
-      // The label «لینک اصلی خبر» IS the hyperlink to the original article URL.
-      return mdLink("لینک اصلی خبر", article.url);
+      // The label «لینک اصلی» IS the hyperlink to the original article URL.
+      return mdLink("لینک اصلی", article.url);
     case "publishedAt":
       return article.publishedAt ? article.publishedAt.toISOString().slice(0, 10) : "—";
   }

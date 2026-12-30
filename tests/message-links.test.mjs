@@ -28,10 +28,10 @@ test("escapeMd escapes every markdown control character", () => {
   assert.equal(escapeMd("a_b*c[d]e`f\\g"), "a\\_b\\*c\\[d\\]e\\`f\\\\g");
 });
 
-test("the report ends with «لینک اصلی خبر» hyperlinked to the original URL", () => {
+test("the report ends with «لینک اصلی» hyperlinked to the original URL", () => {
   const text = buildNewsMessage(row());
   const lines = text.split("\n");
-  assert.equal(lines[lines.length - 1], `[لینک اصلی خبر](${URL})`, "footer label must be the hyperlink");
+  assert.equal(lines[lines.length - 1], `[لینک اصلی](${URL})`, "footer label must be the hyperlink");
   // The old «منبع» footer is gone; the title stays plain text (not a link).
   assert.ok(!text.includes("🔗 منبع:"));
   assert.ok(!text.includes("منبع"));
@@ -39,13 +39,13 @@ test("the report ends with «لینک اصلی خبر» hyperlinked to the origi
   assert.ok(!text.includes(`[رکود اقتصاد ایران`), "title must NOT be a hyperlink");
 });
 
-test("multi-source: outlet names are hyperlinks and the report still ends with «لینک اصلی خبر»", () => {
+test("multi-source: outlet names are hyperlinks and the report still ends with «لینک اصلی»", () => {
   const other = "https://other.example/x";
   const text = buildNewsMessage(row(), { corroborationItems: [{ source: "مهر", url: other }] });
   assert.ok(text.includes(`• [ایسنا (انتخاب‌شده)](${URL})`));
   assert.ok(text.includes(`• [مهر](${other})`));
   const lines = text.split("\n");
-  assert.equal(lines[lines.length - 1], `[لینک اصلی خبر](${URL})`);
+  assert.equal(lines[lines.length - 1], `[لینک اصلی](${URL})`);
 });
 
 test("a title with markdown characters renders as escaped plain text", () => {
@@ -54,7 +54,7 @@ test("a title with markdown characters renders as escaped plain text", () => {
   assert.ok(!text.includes("[گزارش"));
 });
 
-test("bulletin items end with «لینک اصلی خبر» and keep plain titles", () => {
+test("bulletin items end with «لینک اصلی» and keep plain titles", () => {
   const text = buildBulletinMessage({
     intro: null,
     items: [
@@ -72,7 +72,7 @@ test("bulletin items end with «لینک اصلی خبر» and keep plain titles
     timezone: "Asia/Tehran",
   });
   assert.ok(text.includes("1️⃣ خبر آزمایشی مهم"), "bulletin title is plain");
-  assert.ok(text.includes(`[لینک اصلی خبر](${URL})`));
+  assert.ok(text.includes(`[لینک اصلی](${URL})`));
   assert.ok(!text.includes("🔗"));
 });
 

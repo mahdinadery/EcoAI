@@ -213,7 +213,7 @@ test("parseAiOutput parses translatedTitle + structured 4-question Persian summa
   assert.ok(!templated.includes("\\*\\*"), "must not leak escaped asterisks into Bale message");
   assert.ok(templated.includes("چرا مهم است:"));
   assert.ok(!templated.includes("محور اصلی مقاله:"), "redundant mainEvent block must be omitted from default template");
-  assert.ok(templated.includes("[لینک اصلی خبر](https://www.nber.org/papers/w31161)"));
+  assert.ok(templated.includes("[لینک اصلی](https://www.nber.org/papers/w31161)"));
   assert.ok(templated.includes("#اقتصاد_هوش_مصنوعی #بهره‌وری #بازار_کار"));
 
   // Custom templates explicitly requesting `{mainEvent}` still render it cleanly:

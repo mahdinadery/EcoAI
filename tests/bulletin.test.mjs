@@ -43,7 +43,7 @@ test("buildBulletinMessage: header, intro, and per-item minimal columns", () => 
   assert.ok(secondTitleAt > firstTitleAt);
   assert.ok(text.includes("خلاصه کوتاه خبر."));
   assert.ok(text.includes("چرا مهم است: به سبد اعتباری بانک‌ها مربوط است."));
-  assert.ok(text.includes("[لینک اصلی خبر](https://example.com/news/1)"));
+  assert.ok(text.includes("[لینک اصلی](https://example.com/news/1)"));
 });
 
 test("buildBulletinMessage: no intro block when AI brief is missing", () => {
@@ -210,7 +210,7 @@ test("splitBaleMessage: short text stays one chunk, long text splits under the l
 });
 
 test("splitBaleMessage: never cuts a Markdown link line in half", () => {
-  const link = "[لینک اصلی خبر](https://example.com/a/very/long/path?x=1)";
+  const link = "[لینک اصلی](https://example.com/a/very/long/path?x=1)";
   const text = ["مقدمه", link, "پایان"].join("\n\n");
   const chunks = splitBaleMessage(text, 60);
   assert.ok(chunks.length > 1);

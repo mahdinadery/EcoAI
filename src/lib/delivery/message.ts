@@ -211,7 +211,7 @@ export function buildNewsMessage(
   // Multi-source: ONE chosen story, every outlet listed underneath with its
   // link (the chosen copy first). Single-source keeps the classic one-liner.
   const others = (extras.corroborationItems ?? []).slice(0, 4);
-  const mainLink = mdLink("لینک اصلی خبر", article.url);
+  const mainLink = mdLink("لینک اصلی", article.url);
   const sourcesBlock =
     others.length > 0
       ? [

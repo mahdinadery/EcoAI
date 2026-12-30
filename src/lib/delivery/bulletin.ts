@@ -416,7 +416,7 @@ export function buildBulletinMessage(args: {
     } else if (settings.showSources && item.corroborated) {
       lines.push("تأییدشده توسط چند منبع ✓");
     }
-    lines.push(mdLink("لینک اصلی خبر", item.url));
+    lines.push(mdLink("لینک اصلی", item.url));
     const hashtags = compact(item.hashtags, 160);
     if (hashtags) lines.push(escapeMd(hashtags));
     const defaultItem = lines.slice(start).join("\n").trim();
@@ -444,13 +444,13 @@ export function buildBulletinMessage(args: {
                 ? "تأییدشده توسط چند منبع ✓"
                 : ""
             : "",
-          originalUrl: mdLink("لینک اصلی خبر", item.url),
+          originalUrl: mdLink("لینک اصلی", item.url),
           hashtags: escapeMd(hashtags),
           importanceScore: item.importanceScore == null ? "—" : String(item.importanceScore),
         })
       : defaultItem;
     if (settings.itemTemplate.trim() && !settings.itemTemplate.includes("{originalUrl}"))
-      customItem += `\n${mdLink("لینک اصلی خبر", item.url)}`;
+      customItem += `\n${mdLink("لینک اصلی", item.url)}`;
     renderedItems.push(customItem);
   });
 

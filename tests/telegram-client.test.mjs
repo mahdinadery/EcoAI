@@ -3,13 +3,14 @@ import test from "node:test";
 
 /**
  * Pure Telegram formatting rules: one Bale-shaped Markdown message, rendered
- * for Telegram as escaped HTML with a source-link button.
+ * for Telegram as escaped HTML with a source button on the final chunk.
  */
 const {
   candidateTelegramChatIds,
   extractPrimaryUrl,
   markdownMessageToHtml,
   normalizeTelegramChatId,
+  sendTelegramMessageWithChunks,
   splitTelegramMessage,
   stripHtmlForPlainFallback,
 } = await import("../src/lib/telegram/client.ts");
@@ -78,4 +79,57 @@ test("splitTelegramMessage respects Telegram's 4096-character limit", () => {
   assert.ok(chunks.length > 1);
   for (const chunk of chunks) assert.ok(chunk.length <= 4096, `chunk too long: ${chunk.length}`);
   assert.equal(chunks.join("\n\n").includes("پاراگراف دوم"), true);
+});
+
+test("Telegram attaches a «لینک اصلی» button to the final message chunk", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const previous = {
+    token: process.env.TELEGRAM_BOT_TOKEN,
+    chatId: process.env.TELEGRAM_CHAT_ID,
+  };
+  const requests = [];
+  process.env.TELEGRAM_BOT_TOKEN = "test-token";
+  process.env.TELEGRAM_CHAT_ID = "@ecoai_channel";
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 42 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (previous.token === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+    else process.env.TELEGRAM_BOT_TOKEN = previous.token;
+    if (previous.chatId === undefined) delete process.env.TELEGRAM_CHAT_ID;
+    else process.env.TELEGRAM_CHAT_ID = previous.chatId;
+  });
+
+  const message = [
+    "خلاصه",
+    "",
+    "[لینک اصلی خبر](https://example.com/story)",
+    "",
+    "#اقتصاد",
+    "",
+    "متن طولانی ".repeat(700),
+  ].join(String.fromCharCode(10).repeat(2));
+  const result = await sendTelegramMessageWithChunks(message, {
+    buttonUrl: "https://example.com/story",
+  });
+
+  assert.equal(result.ok, true);
+  assert.ok(requests.length > 1, "the long message should exercise chunking");
+  requests.forEach((payload, index) => {
+    assert.ok(payload.text.length <= 4096);
+    assert.ok(!payload.text.includes("https://example.com/story"));
+    assert.ok(!payload.text.includes("لینک اصلی خبر"));
+    if (index === requests.length - 1) {
+      assert.deepEqual(payload.reply_markup, {
+        inline_keyboard: [[{ text: "لینک اصلی", url: "https://example.com/story" }]],
+      });
+    } else {
+      assert.equal(Object.hasOwn(payload, "reply_markup"), false);
+    }
+  });
 });

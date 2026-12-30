@@ -141,7 +141,7 @@ export type MirrorTelegramArgs = {
   /** News this message belongs to — enables dedup + the ledger row. */
   newsId?: string | null;
   trigger?: "manual" | "auto";
-  /** Inline button target. Defaults to the first link found in the message. */
+  /** Source URL for the inline button attached to the final Telegram chunk. */
   buttonUrl?: string | null;
 };
 

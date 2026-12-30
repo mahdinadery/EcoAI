@@ -108,7 +108,7 @@ test("buildNewsMessage spaces the summary but keeps every other block intact", (
   // The untouched parts: title header, the "why" block and the link footer.
   assert.ok(text.includes("اتوماسیون و شکاف دستمزد"));
   assert.ok(text.includes("چرا مهم است:"));
-  assert.ok(text.includes("[لینک اصلی خبر](https://example.com/study/1)"));
+  assert.ok(text.includes("[لینک اصلی](https://example.com/study/1)"));
   assert.ok(text.indexOf("چرا مهم است:") > text.lastIndexOf("📈 نتایج:"), "why block still after the summary");
 
   // A summary without sections must not gain anything.
